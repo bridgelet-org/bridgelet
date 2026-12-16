@@ -10,7 +10,7 @@ function sentPayload(): Record<string, unknown> {
 }
 
 describe('§3.1 base payload: network and device', () => {
-  beforeEach(() => setAnalyticsConsent(true));
+  beforeEach(() => setAnalyticsConsent('granted'));
   afterEach(() => {
     delete window.plausible;
     vi.unstubAllEnvs();
