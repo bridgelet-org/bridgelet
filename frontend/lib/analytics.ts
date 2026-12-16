@@ -429,6 +429,16 @@ export function isDntEnabled(header?: string): boolean {
   return raw === '1' || raw === 'yes';
 }
 
+export type WalletProvider = 'freighter' | 'lobstr' | 'generated';
+
+export type ReclaimReason = 'expired' | 'cancelled';
+
+/** Maps a wallet's display name to the closed `wallet_provider` set. */
+function walletProvider(walletType: string): WalletProvider {
+  const name = walletType.toLowerCase();
+  return name === 'lobstr' || name === 'generated' ? name : 'freighter';
+}
+
 export type ShareMethod = 'sms' | 'email' | 'whatsapp' | 'qr_code';
 
 export type EntrySource = 'direct' | 'referral' | 'shared_link' | 'unknown';
@@ -599,10 +609,11 @@ export type ClaimEventPayloadMap = {
     asset_type?: string;
     expiry_days?: ExpiryDays;
   };
-  'Wallet Connected': { journey: 'sender'; wallet_type: string };
+  'Wallet Connected': { journey: 'sender'; wallet_type: string; wallet_provider: WalletProvider };
   'Wallet Connection Failed': {
     journey: 'sender';
     wallet_type: string;
+    wallet_provider: WalletProvider;
     error_code: string;
   };
   'Payment Confirmed': {
@@ -665,6 +676,7 @@ export type ClaimEventPayloadMap = {
     claim_id: string;
     asset_type?: string;
     days_expired: number;
+    reclaim_reason?: ReclaimReason;
   };
   'Claim Page Opened': {
     journey: 'recipient';
@@ -838,6 +850,7 @@ export const analytics = {
     track('Wallet Connected', {
       journey: 'sender',
       wallet_type: walletType,
+      wallet_provider: walletProvider(walletType),
     }),
   paymentConfirmed: ({
     assetType,
@@ -1008,6 +1021,7 @@ export const analytics = {
     track('Wallet Connection Failed', {
       journey: 'sender',
       wallet_type: walletType,
+      wallet_provider: walletProvider(walletType),
       error_code: errorCode,
     }),
   /** §4.3 Payment Creation Failed: the transaction failed after the sender signed. */
@@ -1073,16 +1087,19 @@ export const analytics = {
     claimId,
     assetType,
     daysExpired,
+    reclaimReason,
   }: {
     claimId: string;
     assetType?: string;
     daysExpired: number;
+    reclaimReason?: ReclaimReason;
   }) =>
     track('Funds Reclaimed', {
       journey: 'sender',
       claim_id: claimId,
       ...(assetType ? { asset_type: assetType } : {}),
       days_expired: daysExpired,
+      ...(reclaimReason ? { reclaim_reason: reclaimReason } : {}),
     }),
   /** §5.2 Wallet Address Screen Viewed: the recipient's wallet address input was rendered. */
   walletAddressScreenViewed: ({

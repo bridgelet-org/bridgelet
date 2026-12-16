@@ -386,6 +386,16 @@ npm run lhci
 
 ---
 
+## Analytics Event Testing
+
+- **Payload unit tests** (`frontend/lib/analytics*.test.ts`): grant consent, stub `window.plausible`, call the `analytics.*` method and assert the event name and properties with `objectContaining`. Assert that no wallet address, email or claim URL is present.
+- **Gating**: with consent unset or denied, or Do Not Track on, nothing is sent.
+- **Call sites**: component tests spy on `analytics.*` and assert the event fires once, at the step the spec names.
+- **E2E** (`frontend/e2e`): stub `window.plausible` with `page.addInitScript`, run a flow and assert the funnel order of section 7. These flow assertions are not written yet.
+- **Mobile**: `mobile/services/analytics/__tests__` mocks `fetch` and asserts the Plausible request body.
+
+---
+
 ## Mobile Testing
 
 The mobile app lives in `mobile/` and uses Expo + React Native. Jest is already configured.

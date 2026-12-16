@@ -22,6 +22,18 @@ Thanks for helping improve Bridgelet! Please read this guide before opening an i
 - Update documentation when behavior or APIs change.
 - Link related issues/discussions and describe the approach and rationale.
 
+## Adding or changing an analytics event
+
+Do this before writing a tracking call:
+
+1. Check [docs/analytics-spec.md](docs/analytics-spec.md) for an existing event that covers the need.
+2. Add or edit the event there (`#### `Noun Verb`` heading, properties, no personal data).
+3. Add the name to `ANALYTICS_EVENT_NAMES` in `packages/analytics/src/index.ts`, in the same order as the spec, and update the count in `frontend/lib/analytics.test.ts`.
+4. Add the typed payload in `frontend/lib/analytics.ts` or `mobile/services/analytics/index.ts`.
+5. Test it as described in [TESTING.md](TESTING.md).
+
+The `analytics-spec-diff` CI job fails if the spec, the shared package and the call sites disagree.
+
 ## Development Notes
 
 - See the repository README and `/docs` for architecture and setup details.

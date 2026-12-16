@@ -260,6 +260,7 @@ Fired when the sender successfully connects their wallet.
 |----------|------|---------------------|
 | `journey` | string | `"sender"` |
 | `wallet_type` | string | Name of the wallet provider (e.g., `"Freighter"`, `"Albedo"`, `"xBull"`) |
+| `wallet_provider` | string | Closed set: `"freighter"`, `"lobstr"`, `"generated"`. Group by this to compare providers |
 
 ---
 
@@ -271,6 +272,7 @@ Fired when wallet connection is attempted but fails.
 |----------|------|---------------------|
 | `journey` | string | `"sender"` |
 | `wallet_type` | string | Attempted wallet provider |
+| `wallet_provider` | string | Closed set as for `Wallet Connected` |
 | `error_code` | string | Provider error code or `"unknown"` |
 
 ---
@@ -467,7 +469,8 @@ Fired when the sender successfully reclaims expired funds.
 | `journey` | string | `"sender"` |
 | `claim_id` | string | |
 | `asset_type` | string | |
-| `days_expired` | number | Days the claim was expired before reclaim |
+| `days_expired` | number | Days the claim was expired before reclaim; `0` for a cancelled payment |
+| `reclaim_reason` | string | `"expired"` (nobody claimed in time) or `"cancelled"` (the sender cancelled first). Required once reclaim is built; no UI emits this event yet |
 
 ---
 
