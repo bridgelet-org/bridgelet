@@ -575,6 +575,10 @@ interface ClaimSucceededProps {
 
 export type ClaimEventPayloadMap = {
   'Screen Viewed': { screen: string };
+  'Notification Opened': { notification_id: string };
+  'Notification Badge Cleared': { cleared_count: number };
+  'Language Detected': { language: string; confidence: number };
+  'Language Overridden': { from_language: string; to_language: string };
   'Page Viewed': { journey: 'sender'; page: string; entry_source?: EntrySource };
   'Send Form Viewed': { journey: 'sender' };
   'Send Form Started': {

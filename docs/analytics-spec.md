@@ -149,6 +149,46 @@ Fired when a screen is shown in the mobile app.
 
 > **Implementation status:** The mobile tracker emits only events in this catalog; `auth_login` is not a defined mobile event and is not sent. Production mobile events are posted to Plausible by `mobile/services/analytics/index.ts` when `EXPO_PUBLIC_PLAUSIBLE_DOMAIN` is configured, with `platform` set to `ios` or `android`.
 
+#### `Notification Opened`
+
+Fired when an unread notification is marked as read in the mobile app.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `notification_id` | string | Identifier only; never the title or body |
+
+#### `Notification Badge Cleared`
+
+Fired when all unread notifications are cleared at once.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `cleared_count` | number | Unread notifications cleared |
+
+#### `Language Detected`
+
+Fired when the mobile app auto-detects the language of typed text.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `language` | string | Language code; never the text itself |
+| `confidence` | number | 0 to 1 |
+
+#### `Language Overridden`
+
+Fired when the user picks a language manually.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `from_language` | string | Detected code, or `"unknown"` |
+| `to_language` | string | Chosen code |
+
+> **Reachability:** these four calls are wired into the store and hook, but the notifications screen is empty and `LanguageInput` is not used by any screen, so no user triggers them yet. A "notification received" event needs push delivery, which does not exist.
+
+#### Mobile claim entry
+
+The mobile claim screen emits `Claim Page Opened` after a successful token lookup (web fires it before verification), with `entry_channel: "unknown"` and `entry_method`: `"paste"` or `"manual"`. There is no QR scanner in the mobile app (QR codes are only generated, in `ShareSheet`). When one is added, send `entry_method: "qr_scan"`.
+
 ### 3.3 Conditional Properties
 
 These properties are included only where relevant and marked `(if available)` in event tables:
@@ -776,6 +816,10 @@ Claim Link Shared        ← activation milestone
 | 5 | `Payment Confirmed` | % who sign the transaction |
 | 6 | `Payment Created` | % confirmed → on-chain success |
 | 7 | `Claim Link Shared` | % who actively share (vs. just copy) |
+
+---
+
+**Abandonment is measured by absence.** There is deliberately no abandonment or session-timeout event: closing a tab cannot be reported reliably. A sender abandoned the form when a `session_id` has `Send Form Started` and no later `Send Form Completed`. Dashboards should count this per `session_id` (sessions expire after 30 minutes of inactivity, section 9.3) and not read the missing event as a data gap.
 
 ---
 
