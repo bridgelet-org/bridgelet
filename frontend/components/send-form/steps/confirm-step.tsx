@@ -1,5 +1,6 @@
 'use client';
 
+import { usdEquivalent } from '@/lib/xlm-price';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { SendFormState } from '../index';
@@ -296,6 +297,7 @@ export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
       assetType: state.assetCode,
       expiryDays: state.expiresInHours / 24,
       confirmationTimeMs: confirmedAt.current != null ? Date.now() - confirmedAt.current : 0,
+      amountUsdEquiv: usdEquivalent(Number(state.amountXlm), state.assetCode),
     });
   }
 
