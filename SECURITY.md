@@ -123,6 +123,20 @@ Bridgelet implements a multi-layered security approach:
 
 For detailed information about our security architecture, threat model, and security assumptions, please refer to our [Security Model Documentation](./docs/security-model.mdx).
 
+## Analytics Data
+
+Analytics handling is part of the security scope. Reports about data leaking into analytics, events sent without consent, or identifiers surviving an opt-out are welcome through the process above.
+
+- The web app is opt-in (`frontend/lib/analytics-consent.ts`) and honours Do Not Track. The mobile app has no consent gate yet.
+- `anonymous_id` is kept in `localStorage` and is deleted when consent is withdrawn.
+- Payloads must not contain names, email addresses, phone numbers, wallet addresses, private keys or claim URLs.
+- **Known risk:** web recipient events use the claim link token as `claim_id`. That token authorizes a claim, so the analytics provider receives a sensitive value. Replacing it with the account id is open work.
+- `amount_usd_equiv` is allowed by the spec but not currently sent.
+
+See [docs/localstorage-data-exposure-audit.md](docs/localstorage-data-exposure-audit.md) and [docs/analytics-spec.md](docs/analytics-spec.md) section 9.
+
+---
+
 ## Disclosure Policy
 
 ### Coordinated Disclosure

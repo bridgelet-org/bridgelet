@@ -168,6 +168,16 @@ The SDK stores account metadata (public keys, expiration, status). It does **not
 
 ---
 
+### What data does Bridgelet collect or track?
+
+**Account data.** The SDK stores account metadata such as public keys, expiry and status. It does not store recipient email addresses or phone numbers.
+
+**Product analytics (reference web and mobile apps).** The web app sends nothing until you accept analytics, and nothing if your browser sends Do Not Track. After you accept, events can include a random `anonymous_id` and `session_id`, your browser user agent and device type, the referring page, the network, the asset type, timings, and a claim identifier. On claim pages that identifier is currently the claim link token. Events do not include your name, email address or wallet address. You can withdraw from the footer, which deletes the identifiers.
+
+The mobile app does not have the same consent screen yet. Details: [docs/analytics-spec.md](docs/analytics-spec.md). Integrators who run their own deployment are responsible for their own privacy notice.
+
+---
+
 ## Use Cases & Costs
 
 ### What are the primary use cases?
