@@ -1,11 +1,22 @@
 # Bridgelet Analytics & Product Event Tracking Specification
 
-**Version:** 1.0
+**Version:** 1.1
 **Status:** Draft
 **Created:** March 2026
 **Based On:** `bridgelet-frd-ui-ux.md`, `ROADMAP.md`, `FRONTEND_TECHNICAL_SPEC.md`
 
 > **Implementation status:** Implementation compliance has **not** been verified. Treat this document as the intended design for Bridgelet's analytics instrumentation, not as a source of truth.
+
+---
+
+## Spec Changelog
+
+Events carry `analytics_spec_version` (section 3.1). Interpret historical data against the matching entry. Bump the version here and in `ANALYTICS_SPEC_VERSION` (`packages/analytics`) whenever an event or payload changes.
+
+| Version | Changes |
+|---------|---------|
+| 1.1 | Added `analytics_spec_version` to the base payload. |
+| 1.0 | Initial specification. Events recorded without `analytics_spec_version` belong to this version. |
 
 ---
 
@@ -122,8 +133,9 @@ Every event includes a **base payload** of common properties. Event-specific pro
   "device_type": "mobile | tablet | desktop",
   "referrer": "string | null",      // URL of the referring page or null
 
-  // App version
-  "app_version": "string"           // e.g. "1.0.0"
+  // Versions
+  "app_version": "string",          // e.g. "1.0.0"
+  "analytics_spec_version": "string" // version of this document, e.g. "1.1"
 }
 ```
 

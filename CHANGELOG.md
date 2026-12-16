@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Analytics instrumentation, recorded here after the fact: the web app tracks events from `docs/analytics-spec.md` for the homepage, send form, payment, sharing, dashboard and claim flows, plus errors and retries, behind a consent and Do Not Track gate
+- Mobile analytics tracker posting to Plausible, with `Screen Viewed` tracking
+- `analytics_spec_version` on every analytics payload and a changelog table in the spec (spec 1.1)
+- Integrator usage (for example webhook subscriptions) documented as out of scope for the analytics spec
 - Cross-repo compatibility matrix (`docs/compatibility.md`, `compatibility.json`) documenting which frontend releases are verified against which `bridgelet-sdk` / `bridgelet-core` versions, a `compatibility.yml` CI job that checks out the pinned `bridgelet-sdk` commit and fails the build if its live OpenAPI spec no longer has an endpoint or field the frontend's API client depends on (`scripts/check-sdk-contract.mjs`), and a `release-it` `before:git:release` hook (`scripts/check-compatibility-doc.mjs`) that blocks tagging a release until the matrix has been updated
 - Playwright E2E suite for the reference UI (`frontend/playwright.config.ts`, `frontend/e2e/`) targeting `localhost:3000`, with `test:e2e` / `test:e2e:ui` scripts and Frontend CI running E2E against the built Next.js app
 - Initial MVP implementation of Bridgelet for ephemeral Stellar accounts
