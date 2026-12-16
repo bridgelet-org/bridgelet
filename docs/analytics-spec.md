@@ -414,7 +414,14 @@ The four values and labels come from the Sender Dashboard screen in `bridgelet-f
 - Send the lowercase enum value, never the display label and never user-entered text, so usage can be aggregated with a plain group-by.
 - Status is the only dashboard filter dimension the FRD defines. There is no date-range or asset-type filter today, so no open-ended filter value exists.
 - If another filter dimension is added later (for example date range or asset type), do not widen `filter`. Give the new dimension its own property and document here, in the same change that adds the feature, either its closed set of values or, if it is open-ended (such as a free date range), that it is open-ended and how it is bucketed for aggregation.
-- Open item: the FRD does not say how backend lifecycle statuses beyond claimed and expired (for example `pending_payment` or `failed`) map onto these four buckets. The dashboard implementation must apply one fixed mapping and record it with the dashboard, so the same payment is never counted under two different filters.
+- Backend lifecycle statuses map onto the buckets with one fixed mapping, in `frontend/lib/dashboard-filter.ts`, so a payment is never counted under two filters:
+
+| Backend status | Bucket |
+|----------------|--------|
+| `initializing`, `pending_payment`, `pending_claim`, `claiming` | `unclaimed` |
+| `claimed`, `partial_sweep` | `claimed` |
+| `expired` | `expired` |
+| `failed` | none (listed only under `all`) |
 
 ---
 
@@ -1117,6 +1124,21 @@ Use the stable claim/account identity to correlate both records. For `sweep.comp
 
 - `Payment Created` and `Claim Succeeded` must be idempotent at the analytics layer. If a server-side retry sends the same event twice (same `claim_id`), the analytics pipeline must deduplicate on `claim_id` for these events.
 - Use a `message_id` or `event_id` UUID on every event payload to support deduplication.
+
+### 9.4.1 Sampling under high load
+
+No sampling is implemented today: every event that passes the consent and Do Not Track gates is sent. If volume ever forces sampling, apply these rules.
+
+**Always 100%, never sampled** (they feed a KPI or funnel numerator or denominator in sections 7 and 8, or report failures):
+
+- `Page Viewed`, `Send Form Started`, `Send Form Completed`, `Wallet Connected`, `Wallet Connection Failed`
+- `Payment Confirmed`, `Payment Created`, `Payment Creation Failed`, `Claim Link Copied`, `Claim Link Shared`, `Funds Reclaimed`
+- `Claim Page Opened`, `Claim Verified`, `Claim CTA Clicked`, `Wallet Address Screen Viewed`, `Wallet Address Entered`, `Wallet Address Validation Failed`, `Claim Submitted`, `Claim Succeeded`, `Claim Failed`, `Sender Signup CTA Clicked`
+- `Error Displayed`
+
+**Candidates for sampling** (not used by any KPI or funnel definition here): `Screen Viewed`, `Send Form Field Changed`, `Payment Confirmation Viewed`, `Claim Confirmation Viewed`, `Dashboard Filter Applied`, `Explorer Link Clicked`.
+
+Sample by `anonymous_id`, not per event, so one visitor's journey is kept or dropped as a whole, and add a `sample_rate` property to sampled events so counts can be scaled back. An event that later becomes a KPI input moves to the 100% list in the same change.
 
 ### 9.5 Do Not Track
 
