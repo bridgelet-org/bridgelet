@@ -144,6 +144,15 @@ export function getSessionId(): string {
   }
 }
 
+/** Whether this browser already had an `anonymous_id`. Read before `track()` mints one. */
+function hasAnonymousId(): boolean {
+  try {
+    return typeof window !== 'undefined' && localStorage.getItem(ANONYMOUS_ID_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 // ─── §6 Error taxonomy ────────────────────────────────────────────────────────
 
 /**
@@ -552,6 +561,7 @@ interface ExplorerLinkClickedProps {
   journey: ExplorerJourney;
   claimId: string;
   sourceScreen: ExplorerSourceScreen;
+  txHash?: string;
 }
 
 /** Client-side address-validation failure reasons (`docs/analytics-spec.md` §5.2). */
@@ -670,6 +680,7 @@ export type ClaimEventPayloadMap = {
     journey: 'recipient';
     claim_id: string;
     entry_channel: ClaimEntryChannel;
+    is_returning_visit: boolean;
   };
   'Claim Verified': {
     journey: 'recipient';
@@ -739,6 +750,8 @@ export type ClaimEventPayloadMap = {
     journey: ExplorerJourney;
     claim_id: string;
     source_screen: ExplorerSourceScreen;
+    tx_hash?: string;
+    explorer: 'stellar_expert';
   };
   'Error Displayed': {
     journey: 'sender' | 'recipient' | 'shared';
@@ -777,6 +790,7 @@ export const analytics = {
       journey: 'recipient',
       claim_id: claimId,
       entry_channel: entryChannel,
+      is_returning_visit: hasAnonymousId(),
     }),
   claimInitiated: ({ claimId, assetType }: { claimId: string; assetType?: string }) =>
     track('Claim CTA Clicked', {
@@ -907,6 +921,7 @@ export const analytics = {
       journey: 'recipient',
       claim_id: claimId,
       entry_channel: entryChannel,
+      is_returning_visit: hasAnonymousId(),
     }),
   paymentDetailsViewed: ({
     claimId,
@@ -1183,11 +1198,13 @@ export const analytics = {
    * §5.4/§6 Explorer Link Clicked: fires when a user (sender or recipient) clicks a
    * Stellar Explorer transaction link.
    */
-  explorerLinkClicked: ({ journey, claimId, sourceScreen }: ExplorerLinkClickedProps) =>
+  explorerLinkClicked: ({ journey, claimId, sourceScreen, txHash }: ExplorerLinkClickedProps) =>
     track('Explorer Link Clicked', {
       journey,
       claim_id: claimId,
       source_screen: sourceScreen,
+      ...(txHash ? { tx_hash: txHash } : {}),
+      explorer: 'stellar_expert',
     }),
   claimSubmitted: ({ claimId, assetType }: ClaimCtaClickedProps) =>
     track('Claim Submitted', {

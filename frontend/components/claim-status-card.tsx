@@ -464,6 +464,7 @@ function ClaimedPanel({
                 journey: 'recipient',
                 claimId,
                 sourceScreen: 'claim_success',
+                txHash: sweepTxHash,
               })
             }
             className="block text-center text-xs text-blue-600 underline underline-offset-2 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-100"
