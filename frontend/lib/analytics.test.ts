@@ -88,7 +88,7 @@ describe('shared analytics package', () => {
     const spec = readFileSync(resolve(process.cwd(), '../docs/analytics-spec.md'), 'utf8');
     const specEventNames = [...spec.matchAll(/^#### `([^`]+)`$/gm)].map(([, name]) => name);
 
-    expect(ANALYTICS_EVENT_NAMES).toHaveLength(36);
+    expect(ANALYTICS_EVENT_NAMES).toHaveLength(40);
     expect(ANALYTICS_EVENT_NAMES).toEqual(specEventNames);
   });
 

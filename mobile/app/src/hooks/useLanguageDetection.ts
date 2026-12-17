@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { languageDetectionService, LanguageDetectionResult } from '../features/translate/languageDetection';
+import { track } from '../../../services/analytics';
 
 /**
  * Hook for real-time language detection with debouncing
@@ -42,6 +43,10 @@ export function useLanguageDetection(
       setDetectedLanguage(result.detectedLanguage);
       setConfidence(result.confidence);
       setAlternatives(result.alternatives || []);
+      track({
+        name: 'Language Detected',
+        params: { language: result.detectedLanguage, confidence: result.confidence },
+      });
 
       // Call the callback if provided
       if (onLanguageChange) {
@@ -94,11 +99,15 @@ export function useLanguageDetection(
    * Function to override detected language manually
    */
   const overrideLanguage = useCallback((language: string) => {
+    track({
+      name: 'Language Overridden',
+      params: { from_language: detectedLanguage || 'unknown', to_language: language },
+    });
     setDetectedLanguage(language);
     if (onLanguageChange) {
       onLanguageChange(language, 1.0); // Full confidence when manually selected
     }
-  }, [onLanguageChange]);
+  }, [onLanguageChange, detectedLanguage]);
 
   /**
    * Function to reset detection

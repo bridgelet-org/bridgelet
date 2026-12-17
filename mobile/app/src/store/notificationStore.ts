@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { track } from '../../../services/analytics';
 
 export interface Notification {
   id: string;
@@ -55,6 +56,9 @@ export const useNotificationStore = create<NotificationStore>((set) => ({
 
   markAsRead: (id) =>
     set((state) => {
+      if (state.notifications.some((n) => n.id === id && !n.read)) {
+        track({ name: 'Notification Opened', params: { notification_id: id } });
+      }
       const updated = state.notifications.map((n) =>
         n.id === id ? { ...n, read: true } : n,
       );
@@ -62,8 +66,13 @@ export const useNotificationStore = create<NotificationStore>((set) => ({
     }),
 
   markAllAsRead: () =>
-    set((state) => ({
-      notifications: state.notifications.map((n) => ({ ...n, read: true })),
-      unreadCount: 0,
-    })),
+    set((state) => {
+      if (state.unreadCount > 0) {
+        track({ name: 'Notification Badge Cleared', params: { cleared_count: state.unreadCount } });
+      }
+      return {
+        notifications: state.notifications.map((n) => ({ ...n, read: true })),
+        unreadCount: 0,
+      };
+    }),
 }));

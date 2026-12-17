@@ -20,6 +20,7 @@ import {
 } from "../src/claims/token";
 import { useThemeColors } from "../src/hooks/useThemeColors";
 import { useScreenTracking } from "../src/hooks/useScreenTracking";
+import { track } from "../../services/analytics";
 
 const summarizeToken = (token: string): string => {
   if (token.length <= 36) return token;
@@ -39,6 +40,7 @@ export default function ClaimTokenEntryScreen() {
   const router = useRouter();
   const colors = useThemeColors();
   const [tokenInput, setTokenInput] = useState("");
+  const [entryMethod, setEntryMethod] = useState<"paste" | "manual">("manual");
   const [isLoading, setIsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -61,6 +63,7 @@ export default function ClaimTokenEntryScreen() {
       return;
     }
     setTokenInput(sanitizeTokenInput(clipboardValue));
+    setEntryMethod("paste");
     setErrorMessage(null);
     setResult(null);
   };
@@ -78,6 +81,10 @@ export default function ClaimTokenEntryScreen() {
     try {
       const claim = await lookupClaimByToken(normalizedToken);
       setResult(claim);
+      track({
+        name: "Claim Page Opened",
+        params: { claim_id: claim.accountId, entry_channel: "unknown", entry_method: entryMethod },
+      });
     } catch (error) {
       setErrorMessage(getClaimTokenErrorMessage(error));
     } finally {
@@ -106,7 +113,10 @@ export default function ClaimTokenEntryScreen() {
 
         <TextInput
           value={tokenInput}
-          onChangeText={setTokenInput}
+          onChangeText={(value) => {
+            setTokenInput(value);
+            setEntryMethod("manual");
+          }}
           style={[styles.tokenInput, { borderColor: colors.border, backgroundColor: colors.inputBg, color: colors.inputText }]}
           placeholder="Paste token or URL"
           placeholderTextColor={colors.muted}

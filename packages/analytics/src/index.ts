@@ -1,5 +1,9 @@
 export const ANALYTICS_EVENT_NAMES = [
   'Screen Viewed',
+  'Notification Opened',
+  'Notification Badge Cleared',
+  'Language Detected',
+  'Language Overridden',
   'Page Viewed',
   'Send Form Viewed',
   'Send Form Started',
