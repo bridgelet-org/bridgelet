@@ -25,6 +25,16 @@ import { logger } from "../logger";
 // so ownership must not decide whether an event is real. Only __DEV__ does.
 const IS_DEV = __DEV__;
 
+/**
+ * `entry_channel` values a mobile client may emit (docs/analytics-spec.md §5.1).
+ * `deep_link`: opened from a bridgelet:// or https://bridgelet.app/claim link.
+ * `qr_scan`: opened from the in-app QR scanner; must stay distinct from
+ * `deep_link` and `direct` so §8.2 can report it as its own channel.
+ * The web-only referral values (`sms`, `email`, `whatsapp`, `direct`) are not
+ * observable from inside the app.
+ */
+export type MobileClaimEntryChannel = "deep_link" | "qr_scan" | "unknown";
+
 type NamedEvent<Name extends AnalyticsEventName, Params> = {
   name: Name;
   params: Params;
@@ -82,7 +92,7 @@ export type AnalyticsEvent =
         asset_type?: string;
         time_to_claim_hours?: number;
         sweep_duration_ms?: number;
-        entry_channel?: string;
+        entry_channel?: MobileClaimEntryChannel;
       }
     >
   | NamedEvent<
