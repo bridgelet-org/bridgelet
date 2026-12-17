@@ -18,6 +18,12 @@ interface GlobalErrorProps {
  */
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
+    analytics.track('Error Boundary Caught', {
+      journey: 'shared',
+      errorType: 'unknown',
+      errorCode: error.digest ?? 'RENDER_CRASH',
+      sourceScreen: 'app_error_boundary',
+    });
     analytics.errorDisplayed({
       journey: 'shared',
       errorType: 'unknown',
