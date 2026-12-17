@@ -755,6 +755,19 @@ export type ClaimEventPayloadMap = {
   };
 };
 
+// Compile-time drift guard: the payload map must cover exactly the event names in
+// `ANALYTICS_EVENT_NAMES` (@bridgelet/analytics), which CI diffs against the
+// `#### \`Event Name\`` headings in docs/analytics-spec.md
+// (.github/workflows/analytics-spec-diff.yml). Adding, renaming or removing an
+// event on only one side fails `tsc` here instead of drifting silently.
+type AssertNever<T extends never> = T;
+export type _PayloadMapMissingEvents = AssertNever<
+  Exclude<AnalyticsEventName, keyof ClaimEventPayloadMap>
+>;
+export type _PayloadMapUnknownEvents = AssertNever<
+  Exclude<keyof ClaimEventPayloadMap, AnalyticsEventName>
+>;
+
 export function daysRemainingUntil(iso: string): number | undefined {
   const expiresAt = Date.parse(iso);
   if (Number.isNaN(expiresAt)) return undefined;
