@@ -1,6 +1,17 @@
 // Pure helpers for docs/analytics-spec.md §8.1/§8.2 sender-side KPIs.
 import type { ShareMethod } from './analytics';
 
+/** §7.1 Sender Activation Funnel, in order. */
+export const SENDER_FUNNEL_STAGES = [
+  'Page Viewed',
+  'Send Form Started',
+  'Send Form Completed',
+  'Wallet Connected',
+  'Payment Confirmed',
+  'Payment Created',
+  'Claim Link Shared',
+] as const;
+
 function pct(numerator: number, denominator: number): number | null {
   return denominator > 0 ? (numerator / denominator) * 100 : null;
 }

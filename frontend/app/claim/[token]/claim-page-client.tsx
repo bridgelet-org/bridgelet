@@ -7,6 +7,7 @@ import { BridgeletClient } from '@/lib/api/client';
 import { ClaimView, loadClaimView, markTokenClaimed } from '@/lib/claim-view';
 import { submitClaimWithRetry, pollClaimStatus } from '@/lib/claim-retry';
 import { ClaimError, claimErrorCodeFromApiCode, getClaimErrorMessage } from '@/lib/claim-errors';
+import { stroopsToXlm, usdEquivalent } from '@/lib/xlm-price';
 import { analytics, daysRemainingUntil, type ClaimEntryChannel } from '@/lib/analytics';
 
 interface ClaimPageClientProps {
@@ -189,6 +190,9 @@ export function ClaimPageClient({ token, supportEmail, initialView }: ClaimPageC
                 claimId: token,
                 assetType: view?.assetCode,
                 sweepDurationMs: Math.max(0, Date.now() - submittedAtRef.current),
+                amountUsdEquiv: view?.amountStroops
+                  ? usdEquivalent(stroopsToXlm(view.amountStroops), view.assetCode)
+                  : undefined,
               });
               setView((prev) => ({
                 ...(prev ?? { status: AccountStatus.CLAIMED }),
@@ -266,7 +270,11 @@ export function ClaimPageClient({ token, supportEmail, initialView }: ClaimPageC
               claimId: token,
               assetType: view?.assetCode,
               sweepDurationMs: Math.max(0, Date.now() - submittedAtRef.current),
+              amountUsdEquiv: view?.amountStroops
+                ? usdEquivalent(stroopsToXlm(view.amountStroops), view.assetCode)
+                : undefined,
             });
+            analytics.claimSuccessViewed({ claimId: token, assetType: view?.assetCode });
             setView((prev) => ({
               ...(prev ?? { status: AccountStatus.CLAIMED }),
               status: resp.isPartial ? AccountStatus.PARTIAL_SWEEP : AccountStatus.CLAIMED,

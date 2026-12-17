@@ -174,6 +174,13 @@ function AvailablePanel({
     analytics.walletAddressScreenViewed({ claimId, hasPreviousAddress: false });
   }, [claimId]);
 
+  const confirmationViewedRef = useRef(false);
+  useEffect(() => {
+    if (status !== 'pending' || confirmationViewedRef.current) return;
+    confirmationViewedRef.current = true;
+    analytics.claimConfirmationViewed({ claimId, assetType: assetCode });
+  }, [status, claimId, assetCode]);
+
   // §6 Error Displayed: fires once when claimError first appears.
   useEffect(() => {
     if (claimError && !errorDisplayedRef.current) {
@@ -464,6 +471,7 @@ function ClaimedPanel({
                 journey: 'recipient',
                 claimId,
                 sourceScreen: 'claim_success',
+                txHash: sweepTxHash,
               })
             }
             className="block text-center text-xs text-blue-600 underline underline-offset-2 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-100"

@@ -28,3 +28,16 @@ export function stroopsToXlm(stroops: string): number {
 export function formatFiat(xlm: number, rate: number): string {
   return (xlm * rate).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
+
+/**
+ * USD equivalent for analytics, from the already cached rate only: it never
+ * fetches, so tracking adds no request or delay. Undefined when unknown.
+ */
+export function usdEquivalent(amount: number, assetCode?: string): number | undefined {
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  if (assetCode === 'USDC') return amount;
+  if (assetCode === 'XLM' && cached && cached.rate > 0) {
+    return Math.round(amount * cached.rate * 100) / 100;
+  }
+  return undefined;
+}

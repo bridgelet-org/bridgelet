@@ -15,6 +15,9 @@ export async function initMocks(): Promise<void> {
     return;
   }
 
+  const { installMockPlausible } = await import('./plausible');
+  installMockPlausible({ log: true });
+
   const { worker } = await import('./browser');
   await worker.start({ onUnhandledRequest: 'bypass' });
 }

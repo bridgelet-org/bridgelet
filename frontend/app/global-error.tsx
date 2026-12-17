@@ -18,6 +18,12 @@ interface GlobalErrorProps {
  */
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
+    analytics.track('Error Boundary Caught', {
+      journey: 'shared',
+      errorType: 'unknown',
+      errorCode: error.digest ?? 'RENDER_CRASH',
+      sourceScreen: 'app_error_boundary',
+    });
     analytics.errorDisplayed({
       journey: 'shared',
       errorType: 'unknown',
@@ -25,6 +31,11 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
       sourceScreen: 'app_error_boundary',
     });
   }, [error]);
+
+  const handleRetry = () => {
+    analytics.retryClicked({ journey: 'shared', errorType: 'unknown', attemptNumber: 1 });
+    reset();
+  };
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -38,7 +49,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
           </p>
           <button
             type="button"
-            onClick={reset}
+            onClick={handleRetry}
             className="mt-6 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700 dark:bg-sky-600 dark:hover:bg-sky-500"
           >
             Try again

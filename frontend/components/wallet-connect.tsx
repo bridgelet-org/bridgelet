@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { analytics } from '@/lib/analytics';
 import { connectFreighter, type ConnectedWallet } from '@/lib/wallet';
 
 type WalletConnectProps = {
@@ -19,10 +20,13 @@ export function WalletConnect({ onConnected }: WalletConnectProps) {
       const connected = await connectFreighter();
       setWallet(connected);
       setStatus('idle');
+      analytics.walletConnected({ walletType: 'freighter', isFirstTime: false });
       onConnected?.(connected);
     } catch (err) {
       setStatus('error');
-      setError(err instanceof Error ? err.message : 'Failed to connect wallet.');
+      const message = err instanceof Error ? err.message : 'Failed to connect wallet.';
+      analytics.walletConnectionFailed({ walletType: 'freighter', errorType: 'unknown' });
+      setError(message);
     }
   }
 

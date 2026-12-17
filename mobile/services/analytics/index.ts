@@ -42,13 +42,17 @@ type NamedEvent<Name extends AnalyticsEventName, Params> = {
 
 export type AnalyticsEvent =
   | NamedEvent<"Screen Viewed", { screen: string }>
+  | NamedEvent<"Notification Opened", { notification_id: string }>
+  | NamedEvent<"Notification Badge Cleared", { cleared_count: number }>
+  | NamedEvent<"Language Detected", { language: string; confidence: number }>
+  | NamedEvent<"Language Overridden", { from_language: string; to_language: string }>
   | NamedEvent<
       "Page Viewed",
       { journey: "shared"; page: string; entry_source: "unknown" }
     >
   | NamedEvent<
       "Claim Page Opened",
-      { claim_id: string; entry_channel: MobileClaimEntryChannel }
+      { claim_id: string; entry_channel: string; entry_method?: "paste" | "manual" | "qr_scan" }
     >
   | NamedEvent<
       "Claim Verified",

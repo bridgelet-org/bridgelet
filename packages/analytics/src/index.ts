@@ -1,5 +1,9 @@
 export const ANALYTICS_EVENT_NAMES = [
   'Screen Viewed',
+  'Notification Opened',
+  'Notification Badge Cleared',
+  'Language Detected',
+  'Language Overridden',
   'Page Viewed',
   'Send Form Viewed',
   'Send Form Started',
@@ -37,6 +41,9 @@ export const ANALYTICS_EVENT_NAMES = [
   'Retry Clicked',
 ] as const;
 
+/** Version of docs/analytics-spec.md that the payloads follow. */
+export const ANALYTICS_SPEC_VERSION = '1.1';
+
 export type AnalyticsEventName = (typeof ANALYTICS_EVENT_NAMES)[number];
 export type AnalyticsPlatform = 'web' | 'ios' | 'android';
 export type AnalyticsDeviceType = 'mobile' | 'tablet' | 'desktop';
@@ -47,10 +54,11 @@ export interface AnalyticsBasePayload {
   device_type: AnalyticsDeviceType;
   referrer: string | null;
   platform: AnalyticsPlatform;
+  analytics_spec_version: string;
 }
 
 export type AnalyticsBasePayloadFields = Partial<
-  Omit<AnalyticsBasePayload, 'platform'>
+  Omit<AnalyticsBasePayload, 'platform' | 'analytics_spec_version'>
 >;
 
 export function buildBasePayload(
@@ -63,6 +71,7 @@ export function buildBasePayload(
     device_type: fields.device_type ?? 'desktop',
     referrer: fields.referrer ?? null,
     platform,
+    analytics_spec_version: ANALYTICS_SPEC_VERSION,
   };
 }
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { analytics } from '@/lib/analytics';
 import { useTheme } from './theme-provider';
 
 /**
@@ -11,12 +12,18 @@ export function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === 'dark';
 
+  const handleToggle = () => {
+    const next = isDark ? 'light' : 'dark';
+    analytics.track('Theme Toggled', { from: theme, to: next });
+    toggleTheme();
+  };
+
   return (
     <button
       type="button"
       aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       aria-pressed={isDark}
-      onClick={toggleTheme}
+      onClick={handleToggle}
       className="rounded-md p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
     >
       {isDark ? (

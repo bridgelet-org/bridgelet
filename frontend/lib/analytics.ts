@@ -144,6 +144,15 @@ export function getSessionId(): string {
   }
 }
 
+/** Whether this browser already had an `anonymous_id`. Read before `track()` mints one. */
+function hasAnonymousId(): boolean {
+  try {
+    return typeof window !== 'undefined' && localStorage.getItem(ANONYMOUS_ID_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 // ─── §6 Error taxonomy ────────────────────────────────────────────────────────
 
 /**
@@ -429,6 +438,16 @@ export function isDntEnabled(header?: string): boolean {
   return raw === '1' || raw === 'yes';
 }
 
+export type WalletProvider = 'freighter' | 'lobstr' | 'generated';
+
+export type ReclaimReason = 'expired' | 'cancelled';
+
+/** Maps a wallet's display name to the closed `wallet_provider` set. */
+function walletProvider(walletType: string): WalletProvider {
+  const name = walletType.toLowerCase();
+  return name === 'lobstr' || name === 'generated' ? name : 'freighter';
+}
+
 export type ShareMethod = 'sms' | 'email' | 'whatsapp' | 'qr_code';
 
 export type EntrySource = 'direct' | 'referral' | 'shared_link' | 'unknown';
@@ -552,6 +571,7 @@ interface ExplorerLinkClickedProps {
   journey: ExplorerJourney;
   claimId: string;
   sourceScreen: ExplorerSourceScreen;
+  txHash?: string;
 }
 
 /** Client-side address-validation failure reasons (`docs/analytics-spec.md` §5.2). */
@@ -571,10 +591,15 @@ interface ClaimSucceededProps {
   /** Time in ms from `Claim Submitted` to on-chain confirmation. */
   sweepDurationMs?: number;
   entryChannel?: ClaimEntryChannel;
+  amountUsdEquiv?: number;
 }
 
 export type ClaimEventPayloadMap = {
   'Screen Viewed': { screen: string };
+  'Notification Opened': { notification_id: string };
+  'Notification Badge Cleared': { cleared_count: number };
+  'Language Detected': { language: string; confidence: number };
+  'Language Overridden': { from_language: string; to_language: string };
   'Page Viewed': { journey: 'sender'; page: string; entry_source?: EntrySource };
   'Send Form Viewed': { journey: 'sender' };
   'Send Form Started': {
@@ -599,10 +624,11 @@ export type ClaimEventPayloadMap = {
     asset_type?: string;
     expiry_days?: ExpiryDays;
   };
-  'Wallet Connected': { journey: 'sender'; wallet_type: string };
+  'Wallet Connected': { journey: 'sender'; wallet_type: string; wallet_provider: WalletProvider };
   'Wallet Connection Failed': {
     journey: 'sender';
     wallet_type: string;
+    wallet_provider: WalletProvider;
     error_code: string;
   };
   'Payment Confirmed': {
@@ -612,6 +638,7 @@ export type ClaimEventPayloadMap = {
     wallet_type?: string;
   };
   'Payment Created': {
+    amount_usd_equiv?: number;
     journey: 'sender';
     claim_id: string;
     asset_type?: string;
@@ -665,11 +692,13 @@ export type ClaimEventPayloadMap = {
     claim_id: string;
     asset_type?: string;
     days_expired: number;
+    reclaim_reason?: ReclaimReason;
   };
   'Claim Page Opened': {
     journey: 'recipient';
     claim_id: string;
     entry_channel: ClaimEntryChannel;
+    is_returning_visit: boolean;
   };
   'Claim Verified': {
     journey: 'recipient';
@@ -710,6 +739,7 @@ export type ClaimEventPayloadMap = {
     asset_type?: string;
   };
   'Claim Succeeded': {
+    amount_usd_equiv?: number;
     journey: 'recipient';
     claim_id: string;
     asset_type?: string;
@@ -739,6 +769,8 @@ export type ClaimEventPayloadMap = {
     journey: ExplorerJourney;
     claim_id: string;
     source_screen: ExplorerSourceScreen;
+    tx_hash?: string;
+    explorer: 'stellar_expert';
   };
   'Error Displayed': {
     journey: 'sender' | 'recipient' | 'shared';
@@ -754,6 +786,19 @@ export type ClaimEventPayloadMap = {
     attempt_number: number;
   };
 };
+
+// Compile-time drift guard: the payload map must cover exactly the event names in
+// `ANALYTICS_EVENT_NAMES` (@bridgelet/analytics), which CI diffs against the
+// `#### \`Event Name\`` headings in docs/analytics-spec.md
+// (.github/workflows/analytics-spec-diff.yml). Adding, renaming or removing an
+// event on only one side fails `tsc` here instead of drifting silently.
+type AssertNever<T extends never> = T;
+export type _PayloadMapMissingEvents = AssertNever<
+  Exclude<AnalyticsEventName, keyof ClaimEventPayloadMap>
+>;
+export type _PayloadMapUnknownEvents = AssertNever<
+  Exclude<keyof ClaimEventPayloadMap, AnalyticsEventName>
+>;
 
 export function daysRemainingUntil(iso: string): number | undefined {
   const expiresAt = Date.parse(iso);
@@ -777,6 +822,7 @@ export const analytics = {
       journey: 'recipient',
       claim_id: claimId,
       entry_channel: entryChannel,
+      is_returning_visit: hasAnonymousId(),
     }),
   claimInitiated: ({ claimId, assetType }: { claimId: string; assetType?: string }) =>
     track('Claim CTA Clicked', {
@@ -838,6 +884,7 @@ export const analytics = {
     track('Wallet Connected', {
       journey: 'sender',
       wallet_type: walletType,
+      wallet_provider: walletProvider(walletType),
     }),
   paymentConfirmed: ({
     assetType,
@@ -859,13 +906,16 @@ export const analytics = {
     assetType,
     expiryDays,
     confirmationTimeMs,
+    amountUsdEquiv,
   }: {
     claimId: string;
     assetType?: string;
     expiryDays?: number | null;
     confirmationTimeMs: number;
+    amountUsdEquiv?: number;
   }) =>
     track('Payment Created', {
+      ...(amountUsdEquiv !== undefined ? { amount_usd_equiv: amountUsdEquiv } : {}),
       journey: 'sender',
       claim_id: claimId,
       ...(assetType ? { asset_type: assetType } : {}),
@@ -907,6 +957,7 @@ export const analytics = {
       journey: 'recipient',
       claim_id: claimId,
       entry_channel: entryChannel,
+      is_returning_visit: hasAnonymousId(),
     }),
   paymentDetailsViewed: ({
     claimId,
@@ -1008,6 +1059,7 @@ export const analytics = {
     track('Wallet Connection Failed', {
       journey: 'sender',
       wallet_type: walletType,
+      wallet_provider: walletProvider(walletType),
       error_code: errorCode,
     }),
   /** §4.3 Payment Creation Failed: the transaction failed after the sender signed. */
@@ -1073,16 +1125,19 @@ export const analytics = {
     claimId,
     assetType,
     daysExpired,
+    reclaimReason,
   }: {
     claimId: string;
     assetType?: string;
     daysExpired: number;
+    reclaimReason?: ReclaimReason;
   }) =>
     track('Funds Reclaimed', {
       journey: 'sender',
       claim_id: claimId,
       ...(assetType ? { asset_type: assetType } : {}),
       days_expired: daysExpired,
+      ...(reclaimReason ? { reclaim_reason: reclaimReason } : {}),
     }),
   /** §5.2 Wallet Address Screen Viewed: the recipient's wallet address input was rendered. */
   walletAddressScreenViewed: ({
@@ -1183,11 +1238,13 @@ export const analytics = {
    * §5.4/§6 Explorer Link Clicked: fires when a user (sender or recipient) clicks a
    * Stellar Explorer transaction link.
    */
-  explorerLinkClicked: ({ journey, claimId, sourceScreen }: ExplorerLinkClickedProps) =>
+  explorerLinkClicked: ({ journey, claimId, sourceScreen, txHash }: ExplorerLinkClickedProps) =>
     track('Explorer Link Clicked', {
       journey,
       claim_id: claimId,
       source_screen: sourceScreen,
+      ...(txHash ? { tx_hash: txHash } : {}),
+      explorer: 'stellar_expert',
     }),
   claimSubmitted: ({ claimId, assetType }: ClaimCtaClickedProps) =>
     track('Claim Submitted', {
@@ -1201,8 +1258,10 @@ export const analytics = {
     timeToClaimHours,
     sweepDurationMs,
     entryChannel = 'unknown',
+    amountUsdEquiv,
   }: ClaimSucceededProps) =>
     track('Claim Succeeded', {
+      ...(amountUsdEquiv !== undefined ? { amount_usd_equiv: amountUsdEquiv } : {}),
       journey: 'recipient',
       claim_id: claimId,
       ...(assetType ? { asset_type: assetType } : {}),

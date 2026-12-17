@@ -88,7 +88,7 @@ describe('shared analytics package', () => {
     const spec = readFileSync(resolve(process.cwd(), '../docs/analytics-spec.md'), 'utf8');
     const specEventNames = [...spec.matchAll(/^#### `([^`]+)`$/gm)].map(([, name]) => name);
 
-    expect(ANALYTICS_EVENT_NAMES).toHaveLength(36);
+    expect(ANALYTICS_EVENT_NAMES).toHaveLength(40);
     expect(ANALYTICS_EVENT_NAMES).toEqual(specEventNames);
   });
 
@@ -105,6 +105,7 @@ describe('shared analytics package', () => {
       device_type: 'mobile',
       referrer: null,
       platform: 'ios',
+      analytics_spec_version: '1.1',
     });
     expect(provider).toHaveBeenCalledWith('Claim Succeeded', payload);
   });

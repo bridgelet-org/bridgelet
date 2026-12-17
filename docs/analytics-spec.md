@@ -1,11 +1,22 @@
 # Bridgelet Analytics & Product Event Tracking Specification
 
-**Version:** 1.0
+**Version:** 1.1
 **Status:** Draft
 **Created:** March 2026
 **Based On:** `bridgelet-frd-ui-ux.md`, `ROADMAP.md`, `FRONTEND_TECHNICAL_SPEC.md`
 
 > **Implementation status:** Implementation compliance has **not** been verified. Treat this document as the intended design for Bridgelet's analytics instrumentation, not as a source of truth.
+
+---
+
+## Spec Changelog
+
+Events carry `analytics_spec_version` (section 3.1). Interpret historical data against the matching entry. Bump the version here and in `ANALYTICS_SPEC_VERSION` (`packages/analytics`) whenever an event or payload changes.
+
+| Version | Changes |
+|---------|---------|
+| 1.1 | Added `analytics_spec_version` to the base payload. |
+| 1.0 | Initial specification. Events recorded without `analytics_spec_version` belong to this version. |
 
 ---
 
@@ -97,6 +108,17 @@ While event names do not require journey prefixes, the `journey` property in eve
 | `recipient` | Events from the recipient (Bob) flow |
 | `shared` | Events that can occur in either flow |
 
+### 2.4 Event-Name Type & Drift Guard
+
+Every ``#### `Event Name` `` heading in this document (§3.2 and §4–6) is mirrored as a string literal in `ANALYTICS_EVENT_NAMES` in `packages/analytics/src/index.ts`, which exports the TypeScript union `AnalyticsEventName`. The web client's event type (`ClaimEvent` in `frontend/lib/analytics.ts`) is that union, so `track()` rejects any name that is not in it.
+
+Two checks keep the names in step:
+
+1. **Spec ↔ union (CI):** `.github/workflows/analytics-spec-diff.yml` diffs the headings in this document against `ANALYTICS_EVENT_NAMES` and fails on any difference. It also fails if a `track('…')` call in `frontend/` or `mobile/` uses a name that is not in the union.
+2. **Union ↔ payload map (`tsc`):** `frontend/lib/analytics.ts` asserts at compile time that `ClaimEventPayloadMap` has exactly one entry per `AnalyticsEventName`, with none missing and none extra.
+
+To add, rename or remove an event, change this document, `ANALYTICS_EVENT_NAMES` and `ClaimEventPayloadMap` in the same pull request.
+
 ---
 
 ## 3. Standard Payload Structure
@@ -122,8 +144,9 @@ Every event includes a **base payload** of common properties. Event-specific pro
   "device_type": "mobile | tablet | desktop",
   "referrer": "string | null",      // URL of the referring page or null
 
-  // App version
-  "app_version": "string"           // e.g. "1.0.0"
+  // Versions
+  "app_version": "string",          // e.g. "1.0.0"
+  "analytics_spec_version": "string" // version of this document, e.g. "1.1"
 }
 ```
 
@@ -148,6 +171,46 @@ Fired when a screen is shown in the mobile app.
 | `screen` | string | Stable identifier for the screen |
 
 > **Implementation status:** The mobile tracker emits only events in this catalog; `auth_login` is not a defined mobile event and is not sent. Production mobile events are posted to Plausible by `mobile/services/analytics/index.ts` when `EXPO_PUBLIC_PLAUSIBLE_DOMAIN` is configured, with `platform` set to `ios` or `android`.
+
+#### `Notification Opened`
+
+Fired when an unread notification is marked as read in the mobile app.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `notification_id` | string | Identifier only; never the title or body |
+
+#### `Notification Badge Cleared`
+
+Fired when all unread notifications are cleared at once.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `cleared_count` | number | Unread notifications cleared |
+
+#### `Language Detected`
+
+Fired when the mobile app auto-detects the language of typed text.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `language` | string | Language code; never the text itself |
+| `confidence` | number | 0 to 1 |
+
+#### `Language Overridden`
+
+Fired when the user picks a language manually.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `from_language` | string | Detected code, or `"unknown"` |
+| `to_language` | string | Chosen code |
+
+> **Reachability:** these four calls are wired into the store and hook, but the notifications screen is empty and `LanguageInput` is not used by any screen, so no user triggers them yet. A "notification received" event needs push delivery, which does not exist.
+
+#### Mobile claim entry
+
+The mobile claim screen emits `Claim Page Opened` after a successful token lookup (web fires it before verification), with `entry_channel: "unknown"` and `entry_method`: `"paste"` or `"manual"`. There is no QR scanner in the mobile app (QR codes are only generated, in `ShareSheet`). When one is added, send `entry_method: "qr_scan"`.
 
 ### 3.3 Conditional Properties
 
@@ -260,6 +323,7 @@ Fired when the sender successfully connects their wallet.
 |----------|------|---------------------|
 | `journey` | string | `"sender"` |
 | `wallet_type` | string | Name of the wallet provider (e.g., `"Freighter"`, `"Albedo"`, `"xBull"`) |
+| `wallet_provider` | string | Closed set: `"freighter"`, `"lobstr"`, `"generated"`. Group by this to compare providers |
 
 ---
 
@@ -271,6 +335,7 @@ Fired when wallet connection is attempted but fails.
 |----------|------|---------------------|
 | `journey` | string | `"sender"` |
 | `wallet_type` | string | Attempted wallet provider |
+| `wallet_provider` | string | Closed set as for `Wallet Connected` |
 | `error_code` | string | Provider error code or `"unknown"` |
 
 ---
@@ -354,7 +419,9 @@ Fired when the sender uses a share button (SMS, Email, WhatsApp, QR).
 |----------|------|---------------------|
 | `journey` | string | `"sender"` |
 | `claim_id` | string | |
-| `share_method` | string | `"sms"`, `"email"`, `"whatsapp"`, `"qr_code"` |
+| `share_method` | string | `"sms"`, `"email"`, `"whatsapp"`, `"qr_code"`. **Required.** |
+
+`share_method` is the channel dimension for the Share Method Distribution KPI (§8.2). Clipboard copies are not a `Claim Link Shared` method: they fire `Claim Link Copied` (§4.4), and §8.2 counts them as `copy_only`. In code the allowed values are the `ShareMethod` type in `frontend/lib/analytics.ts`, and `share_method` is a required field of the `Claim Link Shared` payload type, so a call that leaves it out does not compile. Adding a new channel (for example a native share sheet or another social platform) means adding a value here, to `ShareMethod`, and to the §8.2 formula.
 
 ---
 
@@ -373,6 +440,10 @@ This event measures use of the claim-link recovery UI, not access to a wallet re
 | `journey` | string | `"sender"` |
 | `claim_id` | string | Identifier from the payment record whose remembered link is displayed |
 | `recovery_location` | string | `"send_history"` |
+
+---
+
+**Recovery coverage.** The only recovery information a sender can view or copy in the frontend is the remembered claim link: viewing it is this event, and copying it is `Claim Link Copied` with `copy_location: "send_history_recovery"`. The frontend shows no recovery phrase or private key, so there is nothing else to track.
 
 ---
 
@@ -414,7 +485,14 @@ The four values and labels come from the Sender Dashboard screen in `bridgelet-f
 - Send the lowercase enum value, never the display label and never user-entered text, so usage can be aggregated with a plain group-by.
 - Status is the only dashboard filter dimension the FRD defines. There is no date-range or asset-type filter today, so no open-ended filter value exists.
 - If another filter dimension is added later (for example date range or asset type), do not widen `filter`. Give the new dimension its own property and document here, in the same change that adds the feature, either its closed set of values or, if it is open-ended (such as a free date range), that it is open-ended and how it is bucketed for aggregation.
-- Open item: the FRD does not say how backend lifecycle statuses beyond claimed and expired (for example `pending_payment` or `failed`) map onto these four buckets. The dashboard implementation must apply one fixed mapping and record it with the dashboard, so the same payment is never counted under two different filters.
+- Backend lifecycle statuses map onto the buckets with one fixed mapping, in `frontend/lib/dashboard-filter.ts`, so a payment is never counted under two filters:
+
+| Backend status | Bucket |
+|----------------|--------|
+| `initializing`, `pending_payment`, `pending_claim`, `claiming` | `unclaimed` |
+| `claimed`, `partial_sweep` | `claimed` |
+| `expired` | `expired` |
+| `failed` | none (listed only under `all`) |
 
 ---
 
@@ -467,7 +545,8 @@ Fired when the sender successfully reclaims expired funds.
 | `journey` | string | `"sender"` |
 | `claim_id` | string | |
 | `asset_type` | string | |
-| `days_expired` | number | Days the claim was expired before reclaim |
+| `days_expired` | number | Days the claim was expired before reclaim; `0` for a cancelled payment |
+| `reclaim_reason` | string | `"expired"` (nobody claimed in time) or `"cancelled"` (the sender cancelled first). Required once reclaim is built; no UI emits this event yet |
 
 ---
 
@@ -487,23 +566,12 @@ Fired immediately when a recipient opens a claim link. Fires before token verifi
 |----------|------|---------------------|
 | `journey` | string | `"recipient"` |
 | `claim_id` | string | Extracted from URL token |
-| `entry_channel` | string | How the recipient arrived. Web: `"sms"`, `"email"`, `"whatsapp"`, `"direct"`, `"unknown"`. Mobile only: `"deep_link"`, `"qr_scan"`. **Required.** See the table below. |
+| `entry_channel` | string | Best-guess referral channel: `"sms"`, `"email"`, `"whatsapp"`, `"direct"`, `"unknown"` |
+| `is_returning_visit` | boolean | `true` when this browser already had an `anonymous_id` before this page open |
 
-`entry_channel` values by platform:
+**Repeat opens are not deduplicated.** A refresh or a second open in the same session emits the event again. Funnels and `entry_channel` breakdowns must count distinct `claim_id` values, not raw events. (React StrictMode's double mount affects development builds only.)
 
-| Value | Platform | Meaning |
-|-------|----------|---------|
-| `sms` | web | The link's `channel` / `src` / `utm_source` parameter or the referrer names SMS |
-| `email` | web | The parameter or referrer names an email client |
-| `whatsapp` | web | The parameter or referrer names WhatsApp |
-| `direct` | web | No campaign parameter or referrer; includes a QR code scanned with the phone's own camera app, which opens the browser with no referrer |
-| `unknown` | web, mobile | The channel could not be determined (for example, inference threw) |
-| `deep_link` | mobile | The app was opened from a `bridgelet://claim/<token>` or `https://bridgelet.app/claim/<token>` link (`mobile/app/src/linking/useDeepLinking.ts`), on cold start or while running. The app cannot see which messaging app the link came from. |
-| `qr_scan` | mobile | The recipient scanned the claim QR code with the app's **in-app** scanner. This is the only mobile-specific entry path, so it gets its own value and must never be reported as `deep_link` or `direct`. |
-
-Web inference lives in `claimEntryChannel()` in `frontend/app/claim/[token]/claim-page-client.tsx` and never emits `deep_link` or `qr_scan`. A mobile client must set `entry_channel` from the code path that opened the claim screen, not from URL inference.
-
-> **Implementation status (mobile):** The mobile app declares `Claim Page Opened` in its `AnalyticsEvent` union (`mobile/services/analytics/index.ts`), typed to the values above, but no mobile screen emits the event yet. The app has no in-app QR scanner either: no `QRCodeScanner` component exists under `mobile/app/src/`. When the scanner is built, its success path must navigate to the claim screen with `entry_channel: "qr_scan"`. Until then, `deep_link` and `qr_scan` will have zero events, and that does **not** mean those channels are unused.
+**Reading `is_returning_visit`.** It describes the browser, not the link: someone who used Bridgelet before for another claim is also `true`. It cannot recognise the same person on another device, and it is `false` again after consent is withdrawn, which deletes the identifier.
 
 ---
 
@@ -712,6 +780,8 @@ Fired when a user (sender or recipient) clicks a Stellar Explorer transaction li
 | `journey` | string | `"sender"` or `"recipient"` |
 | `claim_id` | string | |
 | `source_screen` | string | `"claim_success"`, `"payment_details"` |
+| `tx_hash` | string (if available) | Hash of the transaction the link opens, for matching with on-chain data |
+| `explorer` | string | `"stellar_expert"`. The web app links to stellar.expert on both networks; the `network` base property says which one |
 
 ---
 
@@ -792,6 +862,10 @@ Claim Link Shared        ← activation milestone
 | 5 | `Payment Confirmed` | % who sign the transaction |
 | 6 | `Payment Created` | % confirmed → on-chain success |
 | 7 | `Claim Link Shared` | % who actively share (vs. just copy) |
+
+---
+
+**Abandonment is measured by absence.** There is deliberately no abandonment or session-timeout event: closing a tab cannot be reported reliably. A sender abandoned the form when a `session_id` has `Send Form Started` and no later `Send Form Completed`. Dashboards should count this per `session_id` (sessions expire after 30 minutes of inactivity, section 9.3) and not read the missing event as a data gap.
 
 ---
 
@@ -1135,6 +1209,21 @@ Use the stable claim/account identity to correlate both records. For `sweep.comp
 
 - `Payment Created` and `Claim Succeeded` must be idempotent at the analytics layer. If a server-side retry sends the same event twice (same `claim_id`), the analytics pipeline must deduplicate on `claim_id` for these events.
 - Use a `message_id` or `event_id` UUID on every event payload to support deduplication.
+
+### 9.4.1 Sampling under high load
+
+No sampling is implemented today: every event that passes the consent and Do Not Track gates is sent. If volume ever forces sampling, apply these rules.
+
+**Always 100%, never sampled** (they feed a KPI or funnel numerator or denominator in sections 7 and 8, or report failures):
+
+- `Page Viewed`, `Send Form Started`, `Send Form Completed`, `Wallet Connected`, `Wallet Connection Failed`
+- `Payment Confirmed`, `Payment Created`, `Payment Creation Failed`, `Claim Link Copied`, `Claim Link Shared`, `Funds Reclaimed`
+- `Claim Page Opened`, `Claim Verified`, `Claim CTA Clicked`, `Wallet Address Screen Viewed`, `Wallet Address Entered`, `Wallet Address Validation Failed`, `Claim Submitted`, `Claim Succeeded`, `Claim Failed`, `Sender Signup CTA Clicked`
+- `Error Displayed`
+
+**Candidates for sampling** (not used by any KPI or funnel definition here): `Screen Viewed`, `Send Form Field Changed`, `Payment Confirmation Viewed`, `Claim Confirmation Viewed`, `Dashboard Filter Applied`, `Explorer Link Clicked`.
+
+Sample by `anonymous_id`, not per event, so one visitor's journey is kept or dropped as a whole, and add a `sample_rate` property to sampled events so counts can be scaled back. An event that later becomes a KPI input moves to the 100% list in the same change.
 
 ### 9.5 Do Not Track
 

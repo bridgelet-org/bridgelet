@@ -1,5 +1,6 @@
 'use client';
 
+import { usdEquivalent } from '@/lib/xlm-price';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { SendFormState } from '../index';
@@ -243,6 +244,12 @@ export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
           assetType: state.assetCode,
           errorCode: err instanceof FundingError ? err.code : info.code,
         });
+      } else {
+        analytics.paymentCreationFailed({
+          assetType: state.assetCode,
+          errorCode: info.code,
+          errorType: info.kind === 'rate_limit' ? 'rate_limited' : info.kind === 'network' ? 'network_error' : 'unknown',
+        });
       }
       setErrorInfo(info);
       if (err instanceof RateLimitError) {
@@ -296,6 +303,7 @@ export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
       assetType: state.assetCode,
       expiryDays: state.expiresInHours / 24,
       confirmationTimeMs: confirmedAt.current != null ? Date.now() - confirmedAt.current : 0,
+      amountUsdEquiv: usdEquivalent(Number(state.amountXlm), state.assetCode),
     });
   }
 
