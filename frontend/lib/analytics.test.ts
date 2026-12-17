@@ -1748,7 +1748,7 @@ describe('createDeduplicationStore (§9.4)', () => {
   });
 });
 
-describe('dispatch targets and PostHog fallback', () => {
+describe('Plausible dispatch', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -1757,16 +1757,18 @@ describe('dispatch targets and PostHog fallback', () => {
     delete (window as unknown as { posthog?: unknown }).posthog;
   });
 
-  it('falls back to posthog.capture when Plausible is not loaded', () => {
+  it('does not send to another provider when Plausible is unavailable', () => {
     const capture = vi.fn();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('NODE_ENV', 'development');
     (window as unknown as { posthog?: { capture: typeof capture } }).posthog = { capture };
 
     analytics.claimSucceeded({ claimId: 'claim-ph' });
 
-    expect(capture).toHaveBeenCalledTimes(1);
-    const [name, props] = capture.mock.calls[0]!;
-    expect(name).toBe('Claim Succeeded');
-    expect(props).toEqual(
+    expect(capture).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(
+      '[analytics] Plausible is unavailable; event was not sent.',
+      'Claim Succeeded',
       expect.objectContaining({
         journey: 'recipient',
         claim_id: 'claim-ph',
@@ -1776,7 +1778,7 @@ describe('dispatch targets and PostHog fallback', () => {
     );
   });
 
-  it('prefers Plausible over PostHog when both are loaded', () => {
+  it('dispatches through Plausible when it is loaded', () => {
     const plausible = plausibleMock();
     const capture = vi.fn();
     (window as unknown as { plausible?: ReturnType<typeof plausibleMock> }).plausible =
