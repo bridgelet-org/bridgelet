@@ -274,6 +274,7 @@ export function ClaimPageClient({ token, supportEmail, initialView }: ClaimPageC
                 ? usdEquivalent(stroopsToXlm(view.amountStroops), view.assetCode)
                 : undefined,
             });
+            analytics.claimSuccessViewed({ claimId: token, assetType: view?.assetCode });
             setView((prev) => ({
               ...(prev ?? { status: AccountStatus.CLAIMED }),
               status: resp.isPartial ? AccountStatus.PARTIAL_SWEEP : AccountStatus.CLAIMED,
