@@ -1,6 +1,7 @@
 'use client';
 
 import { PageShell } from '@/components/page-shell';
+import { analytics } from '@/lib/analytics';
 
 interface SendHistoryErrorProps {
   error: Error & { digest?: string };
@@ -14,6 +15,10 @@ interface SendHistoryErrorProps {
  * than replace the whole app with `app/global-error.tsx`.
  */
 export default function SendHistoryError({ reset }: SendHistoryErrorProps) {
+  const handleRetry = () => {
+    analytics.retryClicked({ journey: 'sender', errorType: 'unknown', attemptNumber: 1 });
+    reset();
+  };
   return (
     <PageShell
       title="Sent payments"
@@ -28,7 +33,7 @@ export default function SendHistoryError({ reset }: SendHistoryErrorProps) {
         </p>
         <button
           type="button"
-          onClick={reset}
+          onClick={handleRetry}
           className="mt-2 rounded border border-red-300 px-3 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 dark:border-red-700 dark:text-red-200"
         >
           Try again
