@@ -105,6 +105,7 @@ describe('shared analytics package', () => {
       device_type: 'mobile',
       referrer: null,
       platform: 'ios',
+      analytics_spec_version: '1.1',
     });
     expect(provider).toHaveBeenCalledWith('Claim Succeeded', payload);
   });

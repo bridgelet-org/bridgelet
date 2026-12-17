@@ -73,6 +73,17 @@ We are currently focused on delivering the Minimum Viable Product (MVP) which al
   - [ ] Integration with major Stellar wallets
   - [ ] On/Off-ramp provider partnerships
 
+## Analytics instrumentation (frontend + mobile)
+
+Cross-cutting workstream; the event catalogue is [docs/analytics-spec.md](docs/analytics-spec.md). Sequence: alongside Q2 2026 frontend and mobile work, and before any KPI in section 8 of the spec is reported.
+
+- [x] Shared event names package and spec-vs-code drift check
+- [x] Web tracking for the main sender and recipient flows, with consent gate
+- [ ] Web events with no UI yet (payment cancellation, fund reclaim)
+- [ ] Mobile coverage beyond screen views
+- [ ] Server-side emission for `Payment Created`, `Claim Verified`, `Claim Succeeded`, `Claim Failed`
+- [ ] KPI queries checked against a real event export
+
 ## Community Requests
 *Priorities driven by community feedback.*
 
