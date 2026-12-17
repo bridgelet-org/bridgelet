@@ -267,6 +267,7 @@ export function ClaimPageClient({ token, supportEmail, initialView }: ClaimPageC
               assetType: view?.assetCode,
               sweepDurationMs: Math.max(0, Date.now() - submittedAtRef.current),
             });
+            analytics.claimSuccessViewed({ claimId: token, assetType: view?.assetCode });
             setView((prev) => ({
               ...(prev ?? { status: AccountStatus.CLAIMED }),
               status: resp.isPartial ? AccountStatus.PARTIAL_SWEEP : AccountStatus.CLAIMED,
