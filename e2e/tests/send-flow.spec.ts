@@ -13,7 +13,7 @@
  * mock + happy-path API route interceptors) so they stay deterministic.
  */
 
-import { test, expect, press } from '../fixtures/bridgelet';
+import { analyticsEventNames, test, expect, press } from '../fixtures/bridgelet';
 
 test.describe('Send flow', () => {
   test('navigates through all send form steps', async ({ sendPage, page }) => {
@@ -50,6 +50,8 @@ test.describe('Send flow', () => {
     // Submit the payment and confirm the success banner appears.
     await sendPage.confirmAndSend();
     await sendPage.waitForSuccess();
+    await expect.poll(() => analyticsEventNames(page)).toContain('Payment Confirmed');
+    await expect.poll(() => analyticsEventNames(page)).toContain('Payment Created');
   });
 
   test('validates required fields before proceeding', async ({ sendPage, page }) => {

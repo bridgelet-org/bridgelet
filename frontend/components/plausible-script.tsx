@@ -49,10 +49,9 @@ export function PlausibleScript() {
     if (consent !== 'granted') return;
 
     const domain = process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN;
-    if (!domain) return; // Not configured: analytics stays console-only.
+    if (!domain) return; // Not configured: buffered events are not sent.
 
-    const w = window as unknown as { plausible?: unknown };
-    if (w.plausible) return; // Already loaded (e.g. React strict-mode remount).
+    if (window.plausible && !window.plausible.__bridgeletQueue) return;
 
     const apiHost = process.env.NEXT_PUBLIC_PLAUSIBLE_API_HOST ?? 'https://plausible.io';
     const script = document.createElement('script');

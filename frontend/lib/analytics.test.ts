@@ -1457,6 +1457,21 @@ describe('track() honours prior consent (#1092)', () => {
     expect(plausible.mock.calls[0]![0]).toBe('Send Form Viewed');
     expect(localStorage.getItem('bridgelet_anonymous_id')).not.toBeNull();
   });
+
+  it('queues an event using Plausible documented q pattern before the script loads', () => {
+    setAnalyticsConsent('granted');
+
+    analytics.sendFormViewed();
+
+    expect(window.plausible?.__bridgeletQueue).toBe(true);
+    expect(window.plausible?.q).toHaveLength(1);
+    expect(window.plausible?.q?.[0]?.[0]).toBe('Send Form Viewed');
+    expect(window.plausible?.q?.[0]?.[1]).toEqual(
+      expect.objectContaining({
+        props: expect.objectContaining({ journey: 'sender' }),
+      }),
+    );
+  });
 });
 
 describe('track() honours Do Not Track (§9.5)', () => {

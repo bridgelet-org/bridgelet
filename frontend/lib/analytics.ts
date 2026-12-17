@@ -10,10 +10,18 @@ import { analyticsNetwork } from './analytics-network';
 export type ClaimEvent = AnalyticsEventName;
 
 type EventProps = Record<string, string | number | boolean | null>;
+type PlausibleOptions = { props?: Record<string, unknown> };
+type PlausibleFunction = ((event: string, options?: PlausibleOptions) => void) & {
+  q?: IArguments[];
+  __bridgeletQueue?: true;
+};
 
 declare global {
   interface Window {
-    plausible?: (event: string, options?: { props?: Record<string, unknown> }) => void;
+    plausible?: PlausibleFunction;
+    posthog?: {
+      capture?: (event: string, props: Record<string, unknown>) => void;
+    };
   }
 }
 
@@ -362,21 +370,35 @@ function isDuplicateClaimEvent(event: ClaimEvent, claimId: unknown): boolean {
 
 // ─── track() ──────────────────────────────────────────────────────────────────
 
+function createPlausibleQueue(): PlausibleFunction {
+  const queuedPlausible: PlausibleFunction = function () {
+    (queuedPlausible.q ??= []).push(arguments);
+  };
+  queuedPlausible.q = [];
+  queuedPlausible.__bridgeletQueue = true;
+  return queuedPlausible;
+}
+
 const dispatchToProvider = createAnalyticsDispatcher<EventProps>((event, payload) => {
-  const plausible = window.plausible;
+  let plausible = window.plausible;
   if (typeof plausible === 'function') {
     plausible(event, { props: payload });
     return;
   }
 
-  const posthog = (window as unknown as { posthog?: { capture?: Function } }).posthog;
+  const posthog = window.posthog;
   if (typeof posthog?.capture === 'function') {
     posthog.capture(event, payload);
     return;
   }
 
+  // Plausible's async script drains the same `q` arguments pattern as its
+  // documented snippet once the global is replaced by the loaded client.
+  plausible = window.plausible = createPlausibleQueue();
+  plausible(event, { props: payload });
+
   if (process.env.NODE_ENV !== 'production') {
-    console.debug('[analytics]', event, payload);
+    console.debug('[analytics] queued until Plausible loads', event);
   }
 });
 
@@ -389,7 +411,12 @@ const dispatchToProvider = createAnalyticsDispatcher<EventProps>((event, payload
  * prior consent (#1092), DNT opt-out (§9.5) and deduplication (§9.4) — are
  * enforced here rather than at call sites: no emitter can forget them.
  */
-function track<K extends ClaimEvent>(event: K, props: ClaimEventPayloadMap[K]): void {
+type TrackCall = {
+  [K in ClaimEvent]: [event: K, props: ClaimEventPayloadMap[K]];
+}[ClaimEvent];
+
+function track(...args: TrackCall): void {
+  const [event, props] = args;
   if (typeof window === 'undefined') return;
 
   // #1092: first, before DNT, dedup, payload building and identifier minting.
@@ -408,14 +435,15 @@ function track<K extends ClaimEvent>(event: K, props: ClaimEventPayloadMap[K]): 
 
   // #634 (§9.4): second, so a suppressed duplicate also avoids burning a
   // `message_id`.
-  if (isDuplicateClaimEvent(event, (props as { claim_id?: unknown } | undefined)?.claim_id)) return;
+  const claimId = 'claim_id' in props ? props.claim_id : undefined;
+  if (isDuplicateClaimEvent(event, claimId)) return;
 
   // Base payload is merged in first so event-specific props can override.
   const payload: EventProps = {
-    ...buildBasePayload(asJourney((props as { journey?: unknown } | undefined)?.journey)),
+    ...buildBasePayload(asJourney('journey' in props ? props.journey : undefined)),
     anonymous_id: getAnonymousId(),
     session_id: getSessionId(),
-    ...(props ?? {}),
+    ...props,
     // §9.4: a per-event UUID for the analytics pipeline to deduplicate on.
     // Applied after `...props` so no call site can override or blank it.
     message_id: generateUUID(),

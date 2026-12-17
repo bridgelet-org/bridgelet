@@ -27,6 +27,36 @@ import { test as base, expect, type Page, type Locator } from '@playwright/test'
 /** A deterministic fake Stellar public key used across all e2e tests. */
 export const MOCK_PUBLIC_KEY = 'GBALBEDOFAKEWALLETADDRESSKEYPLACEHOLDERXXXXXQNZP2Z5F4O7QWERTY';
 
+type E2EAnalyticsCall = { event: string; props: Record<string, unknown> };
+
+/** Install an opted-in analytics provider mock before the app code runs. */
+export async function installAnalyticsMock(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem('bridgelet_analytics_consent', 'granted');
+
+    const browserWindow = window as Window & {
+      plausible?: (event: string, options?: { props?: Record<string, unknown> }) => void;
+      __bridgeletAnalyticsCalls?: E2EAnalyticsCall[];
+    };
+    browserWindow.__bridgeletAnalyticsCalls = [];
+    browserWindow.plausible = (event, options) => {
+      browserWindow.__bridgeletAnalyticsCalls?.push({
+        event,
+        props: options?.props ?? {},
+      });
+    };
+  });
+}
+
+/** Return the event names observed by the E2E provider mock. */
+export async function analyticsEventNames(page: Page): Promise<string[]> {
+  return page.evaluate(
+    () =>
+      (window as Window & { __bridgeletAnalyticsCalls?: E2EAnalyticsCall[] })
+        .__bridgeletAnalyticsCalls?.map(({ event }) => event) ?? [],
+  );
+}
+
 /**
  * Hide Next.js dev-server UI that would otherwise intercept pointer events.
  *
@@ -71,6 +101,7 @@ export async function hideNextDevPortal(page: Page): Promise<void> {
  */
 async function setupPage(page: Page, publicKey = MOCK_PUBLIC_KEY): Promise<void> {
   await hideNextDevPortal(page);
+  await installAnalyticsMock(page);
   await page.addInitScript((key: string) => {
     // 1. Unregister all service workers to prevent MSW from intercepting
     //    requests before Playwright's page.route() handlers can fire.
@@ -124,6 +155,7 @@ async function setupPage(page: Page, publicKey = MOCK_PUBLIC_KEY): Promise<void>
  */
 async function setupClaimPage(page: Page): Promise<void> {
   await hideNextDevPortal(page);
+  await installAnalyticsMock(page);
   await page.addInitScript(() => {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then((registrations) => {
@@ -164,6 +196,20 @@ export async function installHappyPathMocks(page: Page): Promise<void> {
   await page.route('**/api/accounts/prepare', async (route) => {
     if (route.request().method() !== 'POST') { await route.continue(); return; }
     await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not supported' }) });
+  });
+
+  // GET /api/accounts/:id: confirm that the created payment has persisted.
+  await page.route('**/api/accounts/*', async (route) => {
+    const { method, url } = route.request();
+    if (method !== 'GET' || url.endsWith('/events')) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ accountId: 'e2e-test-account-id', status: 'pending_claim' }),
+    });
   });
 
   // POST /claims/verify: claim token verification
