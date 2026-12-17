@@ -108,6 +108,17 @@ While event names do not require journey prefixes, the `journey` property in eve
 | `recipient` | Events from the recipient (Bob) flow |
 | `shared` | Events that can occur in either flow |
 
+### 2.4 Event-Name Type & Drift Guard
+
+Every ``#### `Event Name` `` heading in this document (§3.2 and §4–6) is mirrored as a string literal in `ANALYTICS_EVENT_NAMES` in `packages/analytics/src/index.ts`, which exports the TypeScript union `AnalyticsEventName`. The web client's event type (`ClaimEvent` in `frontend/lib/analytics.ts`) is that union, so `track()` rejects any name that is not in it.
+
+Two checks keep the names in step:
+
+1. **Spec ↔ union (CI):** `.github/workflows/analytics-spec-diff.yml` diffs the headings in this document against `ANALYTICS_EVENT_NAMES` and fails on any difference. It also fails if a `track('…')` call in `frontend/` or `mobile/` uses a name that is not in the union.
+2. **Union ↔ payload map (`tsc`):** `frontend/lib/analytics.ts` asserts at compile time that `ClaimEventPayloadMap` has exactly one entry per `AnalyticsEventName`, with none missing and none extra.
+
+To add, rename or remove an event, change this document, `ANALYTICS_EVENT_NAMES` and `ClaimEventPayloadMap` in the same pull request.
+
 ---
 
 ## 3. Standard Payload Structure
@@ -408,7 +419,9 @@ Fired when the sender uses a share button (SMS, Email, WhatsApp, QR).
 |----------|------|---------------------|
 | `journey` | string | `"sender"` |
 | `claim_id` | string | |
-| `share_method` | string | `"sms"`, `"email"`, `"whatsapp"`, `"qr_code"` |
+| `share_method` | string | `"sms"`, `"email"`, `"whatsapp"`, `"qr_code"`. **Required.** |
+
+`share_method` is the channel dimension for the Share Method Distribution KPI (§8.2). Clipboard copies are not a `Claim Link Shared` method: they fire `Claim Link Copied` (§4.4), and §8.2 counts them as `copy_only`. In code the allowed values are the `ShareMethod` type in `frontend/lib/analytics.ts`, and `share_method` is a required field of the `Claim Link Shared` payload type, so a call that leaves it out does not compile. Adding a new channel (for example a native share sheet or another social platform) means adding a value here, to `ShareMethod`, and to the §8.2 formula.
 
 ---
 
