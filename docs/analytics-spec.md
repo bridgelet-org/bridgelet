@@ -390,6 +390,10 @@ This event measures use of the claim-link recovery UI, not access to a wallet re
 
 ---
 
+**Recovery coverage.** The only recovery information a sender can view or copy in the frontend is the remembered claim link: viewing it is this event, and copying it is `Claim Link Copied` with `copy_location: "send_history_recovery"`. The frontend shows no recovery phrase or private key, so there is nothing else to track.
+
+---
+
 #### `Dashboard Viewed`
 
 Fired when the sender's payment dashboard is loaded.
@@ -510,6 +514,11 @@ Fired immediately when a recipient opens a claim link. Fires before token verifi
 | `journey` | string | `"recipient"` |
 | `claim_id` | string | Extracted from URL token |
 | `entry_channel` | string | Best-guess referral channel: `"sms"`, `"email"`, `"whatsapp"`, `"direct"`, `"unknown"` |
+| `is_returning_visit` | boolean | `true` when this browser already had an `anonymous_id` before this page open |
+
+**Repeat opens are not deduplicated.** A refresh or a second open in the same session emits the event again. Funnels and `entry_channel` breakdowns must count distinct `claim_id` values, not raw events. (React StrictMode's double mount affects development builds only.)
+
+**Reading `is_returning_visit`.** It describes the browser, not the link: someone who used Bridgelet before for another claim is also `true`. It cannot recognise the same person on another device, and it is `false` again after consent is withdrawn, which deletes the identifier.
 
 ---
 
@@ -718,6 +727,8 @@ Fired when a user (sender or recipient) clicks a Stellar Explorer transaction li
 | `journey` | string | `"sender"` or `"recipient"` |
 | `claim_id` | string | |
 | `source_screen` | string | `"claim_success"`, `"payment_details"` |
+| `tx_hash` | string (if available) | Hash of the transaction the link opens, for matching with on-chain data |
+| `explorer` | string | `"stellar_expert"`. The web app links to stellar.expert on both networks; the `network` base property says which one |
 
 ---
 
