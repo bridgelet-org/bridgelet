@@ -19,7 +19,7 @@
 6. [Error & Edge Case Events](#6-error--edge-case-events)
 7. [Conversion Funnel Definitions](#7-conversion-funnel-definitions)
 8. [Business Metrics & KPI Definitions](#8-business-metrics--kpi-definitions)
-9. [Implementation Notes](#9-implementation-notes)
+9. [Implementation Notes](#9-implementation-notes) (see §9.7 for where KPIs are computed)
 
 ---
 
@@ -487,7 +487,23 @@ Fired immediately when a recipient opens a claim link. Fires before token verifi
 |----------|------|---------------------|
 | `journey` | string | `"recipient"` |
 | `claim_id` | string | Extracted from URL token |
-| `entry_channel` | string | Best-guess referral channel: `"sms"`, `"email"`, `"whatsapp"`, `"direct"`, `"unknown"` |
+| `entry_channel` | string | How the recipient arrived. Web: `"sms"`, `"email"`, `"whatsapp"`, `"direct"`, `"unknown"`. Mobile only: `"deep_link"`, `"qr_scan"`. **Required.** See the table below. |
+
+`entry_channel` values by platform:
+
+| Value | Platform | Meaning |
+|-------|----------|---------|
+| `sms` | web | The link's `channel` / `src` / `utm_source` parameter or the referrer names SMS |
+| `email` | web | The parameter or referrer names an email client |
+| `whatsapp` | web | The parameter or referrer names WhatsApp |
+| `direct` | web | No campaign parameter or referrer; includes a QR code scanned with the phone's own camera app, which opens the browser with no referrer |
+| `unknown` | web, mobile | The channel could not be determined (for example, inference threw) |
+| `deep_link` | mobile | The app was opened from a `bridgelet://claim/<token>` or `https://bridgelet.app/claim/<token>` link (`mobile/app/src/linking/useDeepLinking.ts`), on cold start or while running. The app cannot see which messaging app the link came from. |
+| `qr_scan` | mobile | The recipient scanned the claim QR code with the app's **in-app** scanner. This is the only mobile-specific entry path, so it gets its own value and must never be reported as `deep_link` or `direct`. |
+
+Web inference lives in `claimEntryChannel()` in `frontend/app/claim/[token]/claim-page-client.tsx` and never emits `deep_link` or `qr_scan`. A mobile client must set `entry_channel` from the code path that opened the claim screen, not from URL inference.
+
+> **Implementation status (mobile):** The mobile app declares `Claim Page Opened` in its `AnalyticsEvent` union (`mobile/services/analytics/index.ts`), typed to the values above, but no mobile screen emits the event yet. The app has no in-app QR scanner either: no `QRCodeScanner` component exists under `mobile/app/src/`. When the scanner is built, its success path must navigate to the claim screen with `entry_channel: "qr_scan"`. Until then, `deep_link` and `qr_scan` will have zero events, and that does **not** mean those channels are unused.
 
 ---
 
@@ -638,7 +654,7 @@ Fired when the sweep transaction is confirmed on-chain and the redemption succee
 | `asset_type` | string | |
 | `time_to_claim_hours` | number | Hours between `Payment Created` (sender) and `Claim Succeeded` (recipient) |
 | `sweep_duration_ms` | number | Time in ms from `Claim Submitted` to on-chain confirmation |
-| `entry_channel` | string | Same value recorded at `Claim Page Opened` |
+| `entry_channel` | string | Same value recorded at `Claim Page Opened`, including the mobile-only `deep_link` / `qr_scan` values |
 
 ---
 
@@ -973,11 +989,13 @@ Breakdown of channels through which recipients open claim links.
 > its result has been checked against the event data.
 
 ```
-For each entry_channel in {sms, email, whatsapp, direct, unknown}:
+For each entry_channel in {sms, email, whatsapp, direct, unknown, deep_link, qr_scan}:
   % = (Claim Page Opened events with entry_channel)
       / (total Claim Page Opened events)
       × 100
 ```
+
+`deep_link` and `qr_scan` come only from the mobile app (§5.1). When reporting web and mobile together, show them as separate rows; do not fold `qr_scan` into `direct`. A QR code scanned with the phone's camera app on web is counted as `direct`, so `qr_scan` measures only the in-app scanner, not all QR usage.
 
 **Use:** Cross-referenced against Claim Conversion Rate per channel to identify best-performing share channels.
 
@@ -1143,6 +1161,24 @@ Applying opt-in globally (not only to detected EU visitors) is the conservative 
 - `frontend/components/analytics-consent-banner.tsx` asks on first contact with equally prominent Accept and Reject actions and a link to this document. `frontend/components/analytics-consent-settings.tsx` in the footer reopens the decision, so withdrawal is as easy as opting in.
 - `frontend/components/plausible-script.tsx` injects the third-party script only after a grant; a later grant loads it without a reload.
 - Rejecting or withdrawing purges `bridgelet_anonymous_id`, `bridgelet_session_id` and `bridgelet_session_last_activity`, so no durable join key survives an opt-out. An already-loaded provider script stops receiving events; it is not unloaded (typically done via an explicit user choice and a reload only if desired).
+
+### 9.7 Where KPIs are computed
+
+The formulas in §7 and §8 are **not computed anywhere in this repository.** There is no `queries/`, `dashboards/`, SQL, dbt or BI-tool directory in this repository. Here is what exists:
+
+| Layer | Location | What it does |
+|-------|----------|--------------|
+| Event collection (web) | `frontend/components/plausible-script.tsx` + `track()` in `frontend/lib/analytics.ts` | Sends events to Plausible (`window.plausible`), after consent (§9.6). Domain/host come from `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` / `NEXT_PUBLIC_PLAUSIBLE_API_HOST`. |
+| Event collection (mobile) | `mobile/services/analytics/index.ts` | Posts to Plausible's `/api/event` (§9.1). Domain/host come from `EXPO_PUBLIC_PLAUSIBLE_DOMAIN` / `EXPO_PUBLIC_PLAUSIBLE_API_HOST`. |
+| Event storage & dashboards | **Plausible, outside this repo** (`plausible.io` by default, or the self-hosted/proxied host in the env vars above) | Stores the raw events and shows Plausible's built-in custom-event and property breakdowns. Not version-controlled here: dashboards, goals and funnels configured in Plausible have no source in this repo. |
+| Query definitions | `docs/analytics-kpi-definitions.md`, `docs/analytics/claim-funnels-and-kpis.md`, `docs/analytics/sender-kpis.md` | The exact events, join keys and SQL-style query for each KPI. These are **specifications, not running code**: none has been run against a real event export (see the readiness gate in `analytics-kpi-definitions.md`). |
+| Formula helpers | `frontend/lib/analytics-kpis-claim.ts`, `frontend/lib/analytics-kpis-sender.ts` | Pure functions that take already-aggregated counts (CCR, TTC, funnel steps, expiry/reclaim/activation rates, share-method distribution). Nothing in the app imports them, and they have no data source. |
+
+Consequences for readers:
+
+- **Plausible is the only place event data lives.** Several KPIs cannot be computed in Plausible's UI. They need per-`claim_id` joins (TTC, Expiry Rate, CCR on matched claims), `count(DISTINCT message_id)` deduplication (§9.4), or medians. Those need a raw-event export (Plausible Stats API, or a self-hosted instance's ClickHouse store) feeding a warehouse or notebook. No such pipeline is version-controlled here.
+- **Treat any KPI number that does not cite its query and source as unverified.** That includes a number read off a Plausible dashboard.
+- **Wherever KPI computation is built** (warehouse queries, dbt models, a saved Plausible dashboard), commit it or link it from this section, so that each formula in §7–8 points to the implementation that computes it.
 
 ---
 
