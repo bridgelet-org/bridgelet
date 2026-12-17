@@ -244,6 +244,12 @@ export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
           assetType: state.assetCode,
           errorCode: err instanceof FundingError ? err.code : info.code,
         });
+      } else {
+        analytics.paymentCreationFailed({
+          assetType: state.assetCode,
+          errorCode: info.code,
+          errorType: info.kind === 'rate_limit' ? 'rate_limited' : info.kind === 'network' ? 'network_error' : 'unknown',
+        });
       }
       setErrorInfo(info);
       if (err instanceof RateLimitError) {
