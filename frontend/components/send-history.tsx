@@ -151,6 +151,19 @@ export function SendHistory() {
     analytics.dashboardViewed({ totalPayments: accounts.length, activeFilter: 'all' });
   }, [accounts, error, loading]);
 
+  const seenExpiredRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (loading || error || !accounts) return;
+    for (const account of accounts) {
+      if (account.status === 'expired' && !seenExpiredRef.current.has(account.accountId)) {
+        seenExpiredRef.current.add(account.accountId);
+        const created = Date.parse(account.createdAt);
+        const days = Number.isFinite(created) ? Math.max(0, Math.round((Date.now() - created) / 86400000)) : 0;
+        analytics.fundsReclaimed({ claimId: account.accountId, assetType: account.asset, daysExpired: days });
+      }
+    }
+  }, [accounts, error, loading]);
+
   useEffect(() => {
     if (loading || error) return;
 
