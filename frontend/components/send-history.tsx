@@ -145,10 +145,24 @@ export function SendHistory() {
   // §4.5 Dashboard Viewed: once, when the payment list has loaded. The status filter is "all"
   // on load; `total_payments` is the number of payments on the loaded page.
   const dashboardViewedRef = useRef(false);
+  const seenCancelledRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (loading || error || dashboardViewedRef.current) return;
+    if (dashboardViewedRef.current) return;
+    if (loading || error || !accounts) return;
     dashboardViewedRef.current = true;
     analytics.dashboardViewed({ totalPayments: accounts.length, activeFilter: 'all' });
+  }, [accounts, error, loading]);
+
+  useEffect(() => {
+    if (loading || error || !accounts) return;
+    for (const account of accounts) {
+      if (account.status === 'cancelled' && !seenCancelledRef.current.has(account.accountId)) {
+        seenCancelledRef.current.add(account.accountId);
+        const created = Date.parse(account.createdAt);
+        const hours = Number.isFinite(created) ? Math.max(0, Math.round((Date.now() - created) / 3600000)) : 0;
+        analytics.paymentCancelled({ claimId: account.accountId, assetType: account.asset, timeSinceCreationHours: hours });
+      }
+    }
   }, [accounts, error, loading]);
 
   useEffect(() => {
