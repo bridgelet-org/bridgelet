@@ -26,6 +26,11 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
     });
   }, [error]);
 
+  const handleRetry = () => {
+    analytics.retryClicked({ journey: 'shared', errorType: 'unknown', attemptNumber: 1 });
+    reset();
+  };
+
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="flex min-h-screen items-center justify-center bg-white px-4 dark:bg-slate-950">
@@ -38,7 +43,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
           </p>
           <button
             type="button"
-            onClick={reset}
+            onClick={handleRetry}
             className="mt-6 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700 dark:bg-sky-600 dark:hover:bg-sky-500"
           >
             Try again
