@@ -174,6 +174,13 @@ function AvailablePanel({
     analytics.walletAddressScreenViewed({ claimId, hasPreviousAddress: false });
   }, [claimId]);
 
+  const confirmationViewedRef = useRef(false);
+  useEffect(() => {
+    if (status !== 'pending' || confirmationViewedRef.current) return;
+    confirmationViewedRef.current = true;
+    analytics.claimConfirmationViewed({ claimId, assetType: assetCode });
+  }, [status, claimId, assetCode]);
+
   // §6 Error Displayed: fires once when claimError first appears.
   useEffect(() => {
     if (claimError && !errorDisplayedRef.current) {
