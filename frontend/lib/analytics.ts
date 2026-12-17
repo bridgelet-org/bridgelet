@@ -591,6 +591,7 @@ interface ClaimSucceededProps {
   /** Time in ms from `Claim Submitted` to on-chain confirmation. */
   sweepDurationMs?: number;
   entryChannel?: ClaimEntryChannel;
+  amountUsdEquiv?: number;
 }
 
 export type ClaimEventPayloadMap = {
@@ -637,6 +638,7 @@ export type ClaimEventPayloadMap = {
     wallet_type?: string;
   };
   'Payment Created': {
+    amount_usd_equiv?: number;
     journey: 'sender';
     claim_id: string;
     asset_type?: string;
@@ -737,6 +739,7 @@ export type ClaimEventPayloadMap = {
     asset_type?: string;
   };
   'Claim Succeeded': {
+    amount_usd_equiv?: number;
     journey: 'recipient';
     claim_id: string;
     asset_type?: string;
@@ -890,13 +893,16 @@ export const analytics = {
     assetType,
     expiryDays,
     confirmationTimeMs,
+    amountUsdEquiv,
   }: {
     claimId: string;
     assetType?: string;
     expiryDays?: number | null;
     confirmationTimeMs: number;
+    amountUsdEquiv?: number;
   }) =>
     track('Payment Created', {
+      ...(amountUsdEquiv !== undefined ? { amount_usd_equiv: amountUsdEquiv } : {}),
       journey: 'sender',
       claim_id: claimId,
       ...(assetType ? { asset_type: assetType } : {}),
@@ -1239,8 +1245,10 @@ export const analytics = {
     timeToClaimHours,
     sweepDurationMs,
     entryChannel = 'unknown',
+    amountUsdEquiv,
   }: ClaimSucceededProps) =>
     track('Claim Succeeded', {
+      ...(amountUsdEquiv !== undefined ? { amount_usd_equiv: amountUsdEquiv } : {}),
       journey: 'recipient',
       claim_id: claimId,
       ...(assetType ? { asset_type: assetType } : {}),
