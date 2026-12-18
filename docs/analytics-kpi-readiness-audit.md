@@ -452,7 +452,51 @@ the honesty gate in §1 still applies.
 
 ---
 
-## 8. Cross-references
+## 8. Engagement KPI verification (#1233–#1236)
+
+The four §8.2 audit issues were checked against the three conditions they ask
+for: **(a)** the underlying events exist, **(b)** a query or dashboard implements
+the exact formula, and **(c)** the two agree. No event export was available, so
+no query was executed and no number below is verified.
+
+| Issue | KPI | (a) Events | (b) Query / dashboard | (c) Agreement | Verdict |
+|-------|-----|-----------|----------------------|---------------|---------|
+| #1233 | Recipient Entry Channel Distribution | `Claim Page Opened` is emitted with `entry_channel`, but the value is a client-side guess from URL parameters/referrer | None in this repository | Cannot be checked | **Blocked** |
+| #1234 | Asset Distribution | `Payment Created` is emitted with `asset_type`; the value is spread conditionally, so a row without it is possible | Query in `docs/analytics-kpi-definitions.md`; no dashboard, and the query has not been run | Unverified | **Unverified** |
+| #1235 | Claim Failure Rate | `Claim Submitted` and `Claim Failed` are emitted, but the numerator misses several failure paths | None in this repository | Cannot be checked | **Blocked** |
+| #1236 | Wallet Address Validation Failure Rate | Numerator emitted; the specified denominator is not implemented | None in this repository | Cannot be checked | **Blocked** |
+
+- **#1233** — `Claim Page Opened` is emitted from
+  `frontend/app/claim/[token]/claim-page-client.tsx`. The repository has no SQL
+  or dashboard that performs the `% per entry_channel` aggregation; the payload
+  tests verify emission only. The `direct`/`unknown` split is heuristic, so even
+  a correct query would not measure a real channel. `docs/analytics-spec.md` §8.2
+  now carries a readiness note.
+- **#1234** — `Payment Created` is emitted from
+  `frontend/components/send-form/steps/confirm-step.tsx`. The query in
+  `docs/analytics-kpi-definitions.md` implements the formula, but no dashboard
+  uses it and no export has been checked. Rows without `asset_type` must be kept
+  as their own bucket rather than dropped. `docs/analytics-spec.md` §8.2 now
+  carries a readiness note.
+- **#1235** — both events exist in `claim-page-client.tsx`, but `Claim Failed`
+  never fires for `already_claimed`, `token_expired` or `unknown`, or for the
+  background-poll failure path (see §5.1). There is no query or dashboard to
+  compare against those events. `docs/analytics-spec.md` §8.2 now carries a
+  readiness note.
+- **#1236** — `Wallet Address Validation Failed` is emitted from
+  `claim-status-card.tsx`, but it fires on the transition into an invalid value
+  while typing, and neither `Wallet Address Screen Viewed` (§8.2's denominator)
+  nor `Wallet Address Entered` (the issue's wording) is implemented. No query or
+  dashboard exists. §3.4 records the required denominator decision and the
+  submit-time fix; `docs/analytics-spec.md` §8.2 now carries a readiness note.
+
+**Outcome:** none of the four KPIs is reportable. This audit adds readiness notes
+to `docs/analytics-spec.md` only; it does not change event definitions, emit
+missing events, or claim that any dashboard query was run.
+
+---
+
+## 9. Cross-references
 
 - `docs/analytics-kpi-definitions.md`: companion query document for the §8.1
   core KPIs, and the source of the readiness gate applied above. Its rows remain

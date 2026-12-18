@@ -1098,6 +1098,15 @@ For each asset in {XLM, USDC, ...}:
 
 Percentage of claim submissions that result in failure.
 
+> **Readiness: blocked.** The web client emits both `Claim Failed` and `Claim
+> Submitted`, but this repository contains no query or dashboard that implements
+> the formula below. `docs/analytics-kpi-readiness-audit.md` also records that
+> `Claim Failed` never fires for `already_claimed`, `token_expired` or `unknown`,
+> and misses background-poll failures, so even a correct query would under-count
+> the numerator. Do not report this KPI until those paths are instrumented, an
+> aggregation query exists, and its result has been checked against an event
+> export.
+
 ```
 Claim Failure Rate = (Claim Failed events)
                      / (Claim Submitted events)
@@ -1111,6 +1120,16 @@ Broken down further by `error_type` to diagnose the leading causes.
 #### Wallet Address Validation Failure Rate
 
 Percentage of wallet address submissions that fail client-side validation.
+
+> **Readiness: blocked.** The numerator event is emitted, but the §8.2
+> denominator (`Wallet Address Screen Viewed`, described as `Wallet Address
+> Entered` in the issue that requested this audit) is not implemented anywhere in
+> the web client, and the numerator currently fires on invalid typing transitions
+> rather than on submit. No query or dashboard can compute this ratio as
+> specified. `docs/analytics-kpi-readiness-audit.md` records the required
+> denominator decision and the recommended submit-time instrumentation. Do not
+> report this KPI until both are resolved and the query has been checked against
+> an event export.
 
 ```
 Validation Failure Rate = (Wallet Address Validation Failed events)
