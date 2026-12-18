@@ -21,20 +21,20 @@ Added because `docs/analytics-spec.md` §3.1 specifies `anonymous_id` as a "Clie
 - [ ] Verify the companion `sessionStorage` keys (`bridgelet_session_id`, `bridgelet_session_last_activity`) hold only a UUID and a timestamp and are covered by the same consent purge
 
 ### Pre-ship run: `anonymous_id` (December 2026)
-A static run of the section above against the current implementation, before the identifier is relied on in production. **Nothing was executed**: no build, test run or browser session.
+A static review of the implementation against the section above. Focused regression tests were added for stored-ID validation, consent gating, and session expiry; local test runners are unavailable, and no build or dependency installation was performed.
 
 | Check | Result | Evidence |
 |---|---|---|
-| Value is a random UUID only | ✅ Pass | `getAnonymousId()`, `frontend/lib/analytics.ts:111-124`, stores only `generateUUID()` output |
-| Cryptographic generator | ⚠️ Pass with note | `crypto.randomUUID()` (`analytics.ts:95-96`); falls back to `Math.random()` (`analytics.ts:99-103`). Acceptable for a non-secret ID, but the fallback is not cryptographically random and is not documented in the spec |
-| Written only after consent and DNT | ✅ Pass | `track()` returns at `hasAnalyticsConsent()` (`analytics.ts:391`) and `isDoNotTrackEnabled()` (`analytics.ts:398`) before `getAnonymousId()` (`analytics.ts:407`) |
+| Value is a random UUID only | ✅ Pass | `getAnonymousId()` validates any stored value against UUID v4 format and replaces invalid values before dispatch |
+| Generator | ⚠️ Pass with note | `crypto.randomUUID()` is preferred; older runtimes use the documented `Math.random()` UUID v4 fallback. It is a correlation ID, not an authentication secret. |
+| Written only after consent and DNT | ✅ Pass | `track()` gates dispatch, and both ID getters plus `hasAnonymousId()` also enforce consent and DNT before storage access |
 | Deleted on reject or withdraw | ✅ Pass | `purgeAnalyticsIdentifiers()` (`frontend/lib/analytics-consent.ts:151-163`) removes every `ANALYTICS_ID_KEYS` entry from both stores |
-| Read value validated | ❌ Fail | Any non-empty string already in the key is reused as-is (`analytics.ts:114-118`). A hand-edited or injected value flows straight into every event payload. Validate against a UUID pattern and re-mint on mismatch |
+| Read value validated | ✅ Pass | `getAnonymousId()` and `getSessionId()` replace values that do not match UUID v4 format |
 | Retention / maximum lifetime | ❌ Not satisfied | No expiry or staleness check; the ID persists until consent is withdrawn or storage is cleared. Owner decision needed: document a maximum lifetime (e.g. re-mint after N days) and state it in the privacy notice |
 | Blocked storage degrades safely | ✅ Pass | `try`/`catch` returns `''` (`analytics.ts:120-123`). Dashboards should expect an `anonymous_id: ''` cohort |
-| `sessionStorage` companions | ✅ Pass | `bridgelet_session_id` and `bridgelet_session_last_activity` hold a UUID and epoch ms (`frontend/lib/analytics-session.ts`) and are in `ANALYTICS_ID_KEYS` (`analytics-consent.ts:38-42`) |
+| `sessionStorage` companions | ✅ Pass | `bridgelet_session_id` and `bridgelet_session_last_activity` hold a UUID and epoch ms (`frontend/lib/analytics-session.ts`); the inactivity helper is wired into `getSessionId()` and both keys are in the consent purge list |
 
-**Outcome:** ship-blocking items are the two failures. Fix the read-path validation before shipping; the retention decision needs an owner and a documented answer before shipping.
+**Outcome:** the code-level read-validation and consent/DNT access gaps are addressed. The retention decision remains a ship blocker and needs an owner-approved maximum lifetime documented here and in the privacy notice before shipping.
 
 ## Other localStorage Usage Inventory
 - [ ] Document and verify all non-wallet localStorage usage in the frontend:

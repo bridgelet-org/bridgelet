@@ -72,6 +72,25 @@ describe("mobile analytics", () => {
     });
   });
 
+  it("sends Screen Viewed to Plausible in production", async () => {
+    jest.isolateModules(() => {
+      const { track } = require("../index") as typeof import("../index");
+      track({ name: "Screen Viewed", params: { screen: "claim_entry" } });
+    });
+
+    await Promise.resolve();
+
+    const requestBody = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body as string);
+    expect(requestBody).toMatchObject({
+      name: "Screen Viewed",
+      domain: "bridgelet.app",
+      props: {
+        screen: "claim_entry",
+        platform: expect.stringMatching(/^(ios|android)$/),
+      },
+    });
+  });
+
   it("attaches the shared mobile base payload", async () => {
     jest.isolateModules(() => {
       const { track } = require("../index") as typeof import("../index");

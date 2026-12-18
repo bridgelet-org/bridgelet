@@ -14,18 +14,11 @@
 //     `sessionStorage` / `Date.now()` behind SSR and blocked-storage guards,
 //     and delegates to `resolveSessionId()`.
 //
-// **Not wired in yet.** `getSessionId()` in `lib/analytics.ts` still mints
-// once per tab lifetime. Activation is one import plus one delegation call;
-// see the hand-off note in the footer of this file.
-
 /** Inactivity window from `docs/analytics-spec.md` §9.3, in milliseconds. */
 export const SESSION_INACTIVITY_MS = 30 * 60 * 1000;
 
 /**
- * `sessionStorage` key holding the active `session_id`. Identical to the
- * `SESSION_ID_KEY` const in `lib/analytics.ts`; duplicated deliberately so
- * this module has no import edge to a file another PR owns. The two must stay
- * in sync; the optional cleanup is noted in the hand-off note below.
+ * `sessionStorage` key holding the active `session_id`.
  */
 export const SESSION_ID_KEY = 'bridgelet_session_id';
 
@@ -53,6 +46,8 @@ export interface ResolveSessionIdOptions {
   now: number;
   /** Mints a new `session_id`. Injected so the caller keeps one UUID source. */
   generateId: () => string;
+  /** Validates a stored ID before it is reused. */
+  isValidId?: (id: string) => boolean;
   /** Override for tests; production uses `SESSION_INACTIVITY_MS`. */
   inactivityMs?: number;
 }
@@ -67,6 +62,7 @@ export interface ResolveSessionIdOptions {
  * | no id | mint + stamp | first page load of a browser session |
  * | id, marker within window | reuse + restamp | still the same session |
  * | id, marker at/over the threshold | mint + stamp | §9.3 inactivity reset |
+ * | invalid id | mint + stamp | Invalid stored data is never reused |
  * | id, no marker | reuse + stamp | id predates this module; see below |
  * | id, unparsable marker | reuse + stamp | cannot prove elapsed; do not rotate |
  * | id, marker in the future | reuse + stamp | clock skew; negative idle is < window |
@@ -91,6 +87,7 @@ export function resolveSessionId({
   storage,
   now,
   generateId,
+  isValidId,
   inactivityMs = SESSION_INACTIVITY_MS,
 }: ResolveSessionIdOptions): string {
   if (!storage) return '';
@@ -110,7 +107,7 @@ export function resolveSessionId({
   const elapsed = hasMarker && now - lastActivity >= inactivityMs;
 
   // Fresh session, or a session whose inactivity window has closed.
-  if (id == null || elapsed) {
+  if (id == null || elapsed || (isValidId && !isValidId(id))) {
     return mint(storage, now, generateId);
   }
 
@@ -143,11 +140,15 @@ function mint(storage: SessionStorageLike, now: number, generateId: () => string
  * The id generator is injected so `crypto.randomUUID` (and its fallback) stays
  * in exactly one place, `lib/analytics.ts`.
  */
-export function getSessionIdWithInactivity(generateId: () => string): string {
+export function getSessionIdWithInactivity(
+  generateId: () => string,
+  isValidId?: (id: string) => boolean,
+): string {
   return resolveSessionId({
     storage: browserSessionStorage(),
     now: Date.now(),
     generateId,
+    isValidId,
   });
 }
 
@@ -158,32 +159,12 @@ export function getSessionIdWithInactivity(generateId: () => string): string {
  * access, not on the method calls.
  */
 function browserSessionStorage(): SessionStorageLike | null {
-  if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
   try {
+    if (typeof sessionStorage === 'undefined') return null;
     return sessionStorage;
   } catch {
     // Storage blocked at the property-access level.
     return null;
   }
 }
-
-// ─── Hand-off: activating this module ────────────────────────────────────────
-//
-// `lib/analytics.ts` is owned by a parallel PR, so the wiring is deliberately
-// not made here. To activate, its owner makes two edits:
-//
-//   1. Add the import next to the other lib imports:
-//
-//        import { getSessionIdWithInactivity } from './analytics-session';
-//
-//   2. Replace the body of the existing `getSessionId()` with a single
-//      delegation, passing the module-private `generateUUID` so there is still
-//      exactly one UUID implementation:
-//
-//        export function getSessionId(): string {
-//          return getSessionIdWithInactivity(generateUUID);
-//        }
-//
-// Optional follow-up (not required for correctness): delete the local
-// `SESSION_ID_KEY` const in `lib/analytics.ts` and import it from here instead,
-// so the duplicated key literal has one owner.

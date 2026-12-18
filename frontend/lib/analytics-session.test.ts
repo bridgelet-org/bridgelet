@@ -107,6 +107,23 @@ describe('resolveSessionId (§9.3 inactivity window)', () => {
     expect(id).toBe('sess-1');
   });
 
+  it('replaces an invalid stored id instead of reusing it', () => {
+    const storage = fakeStorage({
+      [SESSION_ID_KEY]: 'not-a-uuid',
+      [SESSION_LAST_ACTIVITY_KEY]: String(T0),
+    });
+
+    const id = resolveSessionId({
+      storage,
+      now: T0,
+      generateId: countingIds('sess'),
+      isValidId: (value) => UUID_V4.test(value),
+    });
+
+    expect(id).toBe('sess-1');
+    expect(storage.data[SESSION_ID_KEY]).toBe('sess-1');
+  });
+
   it('extends the window on every call, so repeated activity keeps one session', () => {
     const storage = fakeStorage();
     const generateId = countingIds('sess');
@@ -244,13 +261,13 @@ describe('getSessionIdWithInactivity (browser entry point)', () => {
   it('returns a stable id within the window and a new one after it', () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(T0);
     const generateId = countingIds('sess');
-    const first = getSessionIdWithInactivity(generateId);
+    const first = getSessionIdWithInactivity(generateId, (value) => UUID_V4.test(value));
 
     now.mockReturnValue(T0 + 10 * 60_000);
-    expect(getSessionIdWithInactivity(generateId)).toBe(first);
+    expect(getSessionIdWithInactivity(generateId, (value) => UUID_V4.test(value))).toBe(first);
 
     now.mockReturnValue(T0 + 10 * 60_000 + SESSION_INACTIVITY_MS);
-    expect(getSessionIdWithInactivity(generateId)).toBe('sess-2');
+    expect(getSessionIdWithInactivity(generateId, (value) => UUID_V4.test(value))).toBe('sess-2');
   });
 
   it('passes the injected generator through instead of minting its own id', () => {

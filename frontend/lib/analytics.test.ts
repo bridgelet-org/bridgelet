@@ -1038,6 +1038,12 @@ describe('getAnonymousId (§3.1)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    setAnalyticsConsent('granted');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('generates a UUID v4 on first call', () => {
@@ -1063,12 +1069,39 @@ describe('getAnonymousId (§3.1)', () => {
     getAnonymousId();
     expect(localStorage.getItem('bridgelet_anonymous_id')).not.toBeNull();
   });
+
+  it('replaces an invalid stored value with a UUID v4', () => {
+    localStorage.setItem('bridgelet_anonymous_id', 'not-a-uuid');
+
+    const id = getAnonymousId();
+
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(localStorage.getItem('bridgelet_anonymous_id')).toBe(id);
+  });
+
+  it('does not read or mint an id before consent or when DNT is enabled', () => {
+    setAnalyticsConsent('denied');
+    expect(getAnonymousId()).toBe('');
+    expect(localStorage.getItem('bridgelet_anonymous_id')).toBeNull();
+
+    setAnalyticsConsent('granted');
+    stubNavigatorWith({ doNotTrack: '1' });
+    expect(getAnonymousId()).toBe('');
+    expect(localStorage.getItem('bridgelet_anonymous_id')).toBeNull();
+  });
 });
 
 describe('getSessionId (§3.1)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    setAnalyticsConsent('granted');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('generates a UUID v4 on first call', () => {
@@ -1089,6 +1122,17 @@ describe('getSessionId (§3.1)', () => {
     sessionStorage.clear();
     const second = getSessionId();
     expect(first).not.toBe(second);
+  });
+
+  it('rotates the session id after 30 minutes without analytics activity', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_760_000_000_000);
+    const first = getSessionId();
+
+    now.mockReturnValue(1_760_000_000_000 + 30 * 60 * 1000);
+    const next = getSessionId();
+
+    expect(next).not.toBe(first);
+    expect(sessionStorage.getItem('bridgelet_session_id')).toBe(next);
   });
 
   it('stores the id in sessionStorage under the expected key', () => {
@@ -1763,7 +1807,7 @@ describe('createDeduplicationStore (§9.4)', () => {
   });
 });
 
-describe('dispatch targets and PostHog fallback', () => {
+describe('Plausible dispatch', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -1772,16 +1816,18 @@ describe('dispatch targets and PostHog fallback', () => {
     delete (window as unknown as { posthog?: unknown }).posthog;
   });
 
-  it('falls back to posthog.capture when Plausible is not loaded', () => {
+  it('does not send to another provider when Plausible is unavailable', () => {
     const capture = vi.fn();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('NODE_ENV', 'development');
     (window as unknown as { posthog?: { capture: typeof capture } }).posthog = { capture };
 
     analytics.claimSucceeded({ claimId: 'claim-ph' });
 
-    expect(capture).toHaveBeenCalledTimes(1);
-    const [name, props] = capture.mock.calls[0]!;
-    expect(name).toBe('Claim Succeeded');
-    expect(props).toEqual(
+    expect(capture).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(
+      '[analytics] Plausible is unavailable; event was not sent.',
+      'Claim Succeeded',
       expect.objectContaining({
         journey: 'recipient',
         claim_id: 'claim-ph',
@@ -1791,7 +1837,7 @@ describe('dispatch targets and PostHog fallback', () => {
     );
   });
 
-  it('prefers Plausible over PostHog when both are loaded', () => {
+  it('dispatches through Plausible when it is loaded', () => {
     const plausible = plausibleMock();
     const capture = vi.fn();
     (window as unknown as { plausible?: ReturnType<typeof plausibleMock> }).plausible =

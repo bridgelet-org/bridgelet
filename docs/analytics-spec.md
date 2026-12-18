@@ -1158,16 +1158,19 @@ Implementation status describes event emission only. These metrics still require
 
 ### 9.1 Recommended Analytics Platforms
 
-This spec is platform-agnostic and compatible with:
-- **[Segment](https://segment.com)**: recommended as a routing layer to downstream tools
-- **[PostHog](https://posthog.com)**: open-source; suitable for self-hosted analytics
-- **[Mixpanel](https://mixpanel.com)**: strong funnel analysis
-- **[Amplitude](https://amplitude.com)**: strong for product metrics
+**Plausible is the selected and recommended analytics platform** for both web and
+mobile. Both clients use Plausible's `/api/event` ingestion; do not add a
+fallback to a second provider. Segment, PostHog, Mixpanel and Amplitude are not
+selected for this implementation.
 
-The mobile app currently sends events to Plausible's `/api/event` endpoint.
+The mobile app sends events to Plausible's `/api/event` endpoint.
 Production builds require `EXPO_PUBLIC_PLAUSIBLE_DOMAIN`;
 `EXPO_PUBLIC_PLAUSIBLE_API_HOST` may be set for a self-hosted or proxied
 endpoint and otherwise defaults to `https://plausible.io`.
+
+Run `npm --prefix frontend run verify:analytics` to check the event catalog and
+client payload tests locally. The suite uses a mocked `window.plausible` and
+does not send events to the configured analytics service.
 
 ### 9.2 Client-Side vs. Server-Side
 
@@ -1201,9 +1204,13 @@ Use the stable claim/account identity to correlate both records. For `sweep.comp
 
 ### 9.3 Anonymous Identity & Session
 
-- `anonymous_id`: Generate a UUID on first page load and persist to `localStorage`. Use this as the primary identifier across sessions. Do not use cookies for this if avoidable.
+- `anonymous_id`: Generate a UUID v4 and persist to `localStorage` only after analytics consent is granted and Do Not Track has not opted out. Validate a stored value before reuse; use `crypto.randomUUID()` where available, with an RFC-4122 v4 `Math.random()` fallback for older runtimes. This is a correlation identifier, not an authentication secret. Use it as the primary identifier across sessions. Do not use cookies for this if avoidable.
 - `session_id`: Generate a new UUID when a browser session starts (first page load, or after 30 minutes of inactivity). Store in `sessionStorage`.
+- Validate a stored `session_id` as UUID v4 before reuse; replace invalid values.
 - Match sender and recipient sides of the same claim via `claim_id`, not via user identity.
+- Read or mint either identifier only after the consent and Do Not Track gates pass. Purge both identifiers on consent withdrawal, as described in §9.6.
+
+> **Implementation note:** The session inactivity window advances when an analytics event is emitted. A visitor active on the page without emitting an analytics event for 30 minutes can receive a new `session_id` on their next event.
 
 ### 9.4 Event Deduplication
 

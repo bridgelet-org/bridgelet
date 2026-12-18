@@ -6,6 +6,7 @@ import {
 } from '@bridgelet/analytics';
 import { hasAnalyticsConsent } from './analytics-consent';
 import { analyticsNetwork } from './analytics-network';
+import { getSessionIdWithInactivity } from './analytics-session';
 
 export type ClaimEvent = AnalyticsEventName;
 
@@ -92,7 +93,11 @@ export function buildBasePayload(journey: AnalyticsJourney = 'shared'): EventPro
 // ─── §3.1 Base Payload Identity fields ───────────────────────────────────────
 
 const ANONYMOUS_ID_KEY = 'bridgelet_anonymous_id';
-const SESSION_ID_KEY = 'bridgelet_session_id';
+const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function canAccessAnalyticsIdentifiers(): boolean {
+  return hasAnalyticsConsent() && !isDoNotTrackEnabled();
+}
 
 /**
  * Generates a cryptographically-random UUID v4.
@@ -114,13 +119,14 @@ function generateUUID(): string {
 /**
  * Returns the persistent `anonymous_id` for this browser.
  * Generated once and stored in `localStorage`; survives browser restarts.
- * Returns an empty string in SSR or when storage is unavailable.
+ * Returns an empty string in SSR, when tracking is not allowed, or when storage
+ * is unavailable.
  */
 export function getAnonymousId(): string {
-  if (typeof window === 'undefined') return '';
+  if (typeof window === 'undefined' || !canAccessAnalyticsIdentifiers()) return '';
   try {
     let id = localStorage.getItem(ANONYMOUS_ID_KEY);
-    if (!id) {
+    if (!id || !UUID_V4_PATTERN.test(id)) {
       id = generateUUID();
       localStorage.setItem(ANONYMOUS_ID_KEY, id);
     }
@@ -133,29 +139,23 @@ export function getAnonymousId(): string {
 
 /**
  * Returns the session-scoped `session_id` for this browser tab/visit.
- * Generated once per session and stored in `sessionStorage`; reset when
- * the tab or browser session ends.
- * Returns an empty string in SSR or when storage is unavailable.
+ * Generated once per session and stored in `sessionStorage`; reset after
+ * 30 minutes without an analytics event or when the tab/browser session ends.
+ * Returns an empty string in SSR, when tracking is not allowed, or when storage
+ * is unavailable.
  */
 export function getSessionId(): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    let id = sessionStorage.getItem(SESSION_ID_KEY);
-    if (!id) {
-      id = generateUUID();
-      sessionStorage.setItem(SESSION_ID_KEY, id);
-    }
-    return id;
-  } catch {
-    // sessionStorage unavailable.
-    return '';
-  }
+  if (typeof window === 'undefined' || !canAccessAnalyticsIdentifiers()) return '';
+  const id = getSessionIdWithInactivity(generateUUID, (value) => UUID_V4_PATTERN.test(value));
+  return id && UUID_V4_PATTERN.test(id) ? id : '';
 }
 
 /** Whether this browser already had an `anonymous_id`. Read before `track()` mints one. */
 function hasAnonymousId(): boolean {
+  if (typeof window === 'undefined' || !canAccessAnalyticsIdentifiers()) return false;
   try {
-    return typeof window !== 'undefined' && localStorage.getItem(ANONYMOUS_ID_KEY) !== null;
+    const id = localStorage.getItem(ANONYMOUS_ID_KEY);
+    return id !== null && UUID_V4_PATTERN.test(id);
   } catch {
     return false;
   }
