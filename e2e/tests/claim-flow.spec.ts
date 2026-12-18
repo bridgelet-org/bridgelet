@@ -14,7 +14,11 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { hideNextDevPortal } from '../fixtures/bridgelet';
+import {
+  analyticsEventNames,
+  hideNextDevPortal,
+  installAnalyticsMock,
+} from '../fixtures/bridgelet';
 
 const VALID_TOKEN = 'e2e-claim-test-token-abc123';
 const INVALID_TOKEN = 'invalid-token-xyz';
@@ -53,6 +57,7 @@ async function mockRedeem(page: import('@playwright/test').Page, body: unknown) 
 test.describe('Claim flow', () => {
   test.beforeEach(async ({ page }) => {
     await hideNextDevPortal(page);
+    await installAnalyticsMock(page);
     await mockVerify(page, VERIFY_200_BODY);
     await mockRedeem(page, {
       success: true,
@@ -89,6 +94,8 @@ test.describe('Claim flow', () => {
     await expect(
       page.getByRole('heading', { name: /claimed|success|already claimed/i }),
     ).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => analyticsEventNames(page)).toContain('Claim Page Opened');
+    await expect.poll(() => analyticsEventNames(page)).toContain('Claim Succeeded');
   });
 
   test('shows error for invalid token', async ({ page }) => {

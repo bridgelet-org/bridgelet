@@ -61,6 +61,19 @@ describe('PlausibleScript', () => {
     expect(scriptTags()).toHaveLength(0);
   });
 
+  it('loads the provider when the existing plausible function is only a queue stub', async () => {
+    vi.stubEnv('NEXT_PUBLIC_PLAUSIBLE_DOMAIN', 'bridgelet.example');
+    setAnalyticsConsent('granted');
+    window.plausible = Object.assign(() => undefined, {
+      q: [] as IArguments[],
+      __bridgeletQueue: true as const,
+    });
+
+    render(<PlausibleScript />);
+
+    await vi.waitFor(() => expect(scriptTags()).toHaveLength(1));
+  });
+
   it('does not inject the third-party script before consent (#1092)', () => {
     vi.stubEnv('NEXT_PUBLIC_PLAUSIBLE_DOMAIN', 'bridgelet.example');
     resetAnalyticsConsent();
