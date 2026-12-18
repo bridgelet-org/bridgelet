@@ -1158,16 +1158,19 @@ Implementation status describes event emission only. These metrics still require
 
 ### 9.1 Recommended Analytics Platforms
 
-This spec is platform-agnostic and compatible with:
-- **[Segment](https://segment.com)**: recommended as a routing layer to downstream tools
-- **[PostHog](https://posthog.com)**: open-source; suitable for self-hosted analytics
-- **[Mixpanel](https://mixpanel.com)**: strong funnel analysis
-- **[Amplitude](https://amplitude.com)**: strong for product metrics
+**Plausible is the selected and recommended analytics platform** for both web and
+mobile. Both clients use Plausible's `/api/event` ingestion; do not add a
+fallback to a second provider. Segment, PostHog, Mixpanel and Amplitude are not
+selected for this implementation.
 
-The mobile app currently sends events to Plausible's `/api/event` endpoint.
+The mobile app sends events to Plausible's `/api/event` endpoint.
 Production builds require `EXPO_PUBLIC_PLAUSIBLE_DOMAIN`;
 `EXPO_PUBLIC_PLAUSIBLE_API_HOST` may be set for a self-hosted or proxied
 endpoint and otherwise defaults to `https://plausible.io`.
+
+Run `npm --prefix frontend run verify:analytics` to check the event catalog and
+client payload tests locally. The suite uses a mocked `window.plausible` and
+does not send events to the configured analytics service.
 
 ### 9.2 Client-Side vs. Server-Side
 

@@ -369,14 +369,8 @@ const dispatchToProvider = createAnalyticsDispatcher<EventProps>((event, payload
     return;
   }
 
-  const posthog = (window as unknown as { posthog?: { capture?: Function } }).posthog;
-  if (typeof posthog?.capture === 'function') {
-    posthog.capture(event, payload);
-    return;
-  }
-
   if (process.env.NODE_ENV !== 'production') {
-    console.debug('[analytics]', event, payload);
+    console.warn('[analytics] Plausible is unavailable; event was not sent.', event, payload);
   }
 });
 

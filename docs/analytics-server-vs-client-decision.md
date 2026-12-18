@@ -9,6 +9,23 @@
 
 ## Status of this document
 
+**Ownership decision:** client-side emitters own UI interactions and intent;
+the backend SDK owns definitive business outcomes (`Payment Created`,
+`Payment Creation Failed`, `Claim Verified`, `Claim Succeeded`, and
+`Claim Failed`). Those outcomes should be emitted by the server where the
+authoritative state is confirmed and persisted, not inferred from an optimistic
+client action.
+
+**Implementation status:** this repository does not contain the backend SDK or
+its event collector. Existing frontend outcome emitters therefore remain
+temporarily for telemetry continuity, but their delivery is still client-
+dependent and can be lost when a client closes or blocks analytics. They are
+not a substitute for server-side emission. The SDK change must add the
+server-owned events and remove the corresponding client emissions in the same
+cutover to avoid gaps or duplicate outcome events. Until then, dashboards must
+not treat client delivery as a guarantee that every backend outcome was
+recorded.
+
 This is a **decision record, not an implementation**. No emitter was moved, no
 event was renamed, no spec was edited. Every "current emitter" claim below was
 read from the call site at commit `faeb0b6`, not inferred from the event name,
