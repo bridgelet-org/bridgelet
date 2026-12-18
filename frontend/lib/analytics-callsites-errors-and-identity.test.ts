@@ -59,12 +59,43 @@ describe('#1015 base payload anonymous_id', () => {
   });
 
   it('reuses an id that is already stored instead of minting a new one', () => {
-    window.localStorage.setItem('bridgelet_anonymous_id', 'existing-id');
+    const existingId = 'c0a80123-4567-4abc-8def-0123456789ab';
+    window.localStorage.setItem('bridgelet_anonymous_id', existingId);
     const plausible = install();
 
     analytics.sendFormViewed();
 
-    expect(propsOf(plausible).anonymous_id).toBe('existing-id');
+    expect(propsOf(plausible).anonymous_id).toBe(existingId);
+  });
+
+  it('does not inspect the existing id before the consent gate', () => {
+    window.localStorage.setItem(
+      'bridgelet_anonymous_id',
+      'c0a80123-4567-4abc-8def-0123456789ab',
+    );
+    setAnalyticsConsent('denied');
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    const plausible = install();
+
+    analytics.claimPageOpened({ claimId: 'tok', entryChannel: 'direct' });
+
+    expect(getItem).not.toHaveBeenCalledWith('bridgelet_anonymous_id');
+    expect(plausible).not.toHaveBeenCalled();
+  });
+
+  it('does not inspect the existing id before the DNT gate', () => {
+    window.localStorage.setItem(
+      'bridgelet_anonymous_id',
+      'c0a80123-4567-4abc-8def-0123456789ab',
+    );
+    vi.stubGlobal('navigator', { userAgent: 'test', doNotTrack: '1' });
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    const plausible = install();
+
+    analytics.claimPageOpened({ claimId: 'tok', entryChannel: 'direct' });
+
+    expect(getItem).not.toHaveBeenCalledWith('bridgelet_anonymous_id');
+    expect(plausible).not.toHaveBeenCalled();
   });
 
   it('cannot be overridden or blanked by a call site', () => {

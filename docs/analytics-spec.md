@@ -1204,9 +1204,13 @@ Use the stable claim/account identity to correlate both records. For `sweep.comp
 
 ### 9.3 Anonymous Identity & Session
 
-- `anonymous_id`: Generate a UUID on first page load and persist to `localStorage`. Use this as the primary identifier across sessions. Do not use cookies for this if avoidable.
+- `anonymous_id`: Generate a UUID v4 and persist to `localStorage` only after analytics consent is granted and Do Not Track has not opted out. Validate a stored value before reuse; use `crypto.randomUUID()` where available, with an RFC-4122 v4 `Math.random()` fallback for older runtimes. This is a correlation identifier, not an authentication secret. Use it as the primary identifier across sessions. Do not use cookies for this if avoidable.
 - `session_id`: Generate a new UUID when a browser session starts (first page load, or after 30 minutes of inactivity). Store in `sessionStorage`.
+- Validate a stored `session_id` as UUID v4 before reuse; replace invalid values.
 - Match sender and recipient sides of the same claim via `claim_id`, not via user identity.
+- Read or mint either identifier only after the consent and Do Not Track gates pass. Purge both identifiers on consent withdrawal, as described in §9.6.
+
+> **Implementation note:** The session inactivity window advances when an analytics event is emitted. A visitor active on the page without emitting an analytics event for 30 minutes can receive a new `session_id` on their next event.
 
 ### 9.4 Event Deduplication
 
