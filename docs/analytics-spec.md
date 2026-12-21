@@ -1,6 +1,6 @@
 # Bridgelet Analytics & Product Event Tracking Specification
 
-**Version:** 1.1
+**Version:** 1.2
 **Status:** Draft
 **Created:** March 2026
 **Based On:** `bridgelet-frd-ui-ux.md`, `ROADMAP.md`, `FRONTEND_TECHNICAL_SPEC.md`
@@ -15,6 +15,7 @@ Events carry `analytics_spec_version` (section 3.1). Interpret historical data a
 
 | Version | Changes |
 |---------|---------|
+| 1.2 | Added the canonical `User Logged In` event for account authentication. |
 | 1.1 | Added `analytics_spec_version` to the base payload. |
 | 1.0 | Initial specification. Events recorded without `analytics_spec_version` belong to this version. |
 
@@ -146,7 +147,7 @@ Every event includes a **base payload** of common properties. Event-specific pro
 
   // Versions
   "app_version": "string",          // e.g. "1.0.0"
-  "analytics_spec_version": "string" // version of this document, e.g. "1.1"
+  "analytics_spec_version": "string" // version of this document, e.g. "1.2"
 }
 ```
 
@@ -170,7 +171,13 @@ Fired when a screen is shown in the mobile app.
 |----------|------|---------------------|
 | `screen` | string | Stable identifier for the screen |
 
-> **Implementation status:** The mobile tracker emits only events in this catalog; `auth_login` is not a defined mobile event and is not sent. Production mobile events are posted to Plausible by `mobile/services/analytics/index.ts` when `EXPO_PUBLIC_PLAUSIBLE_DOMAIN` is configured, with `platform` set to `ios` or `android`.
+> **Implementation status:** The mobile tracker accepts only canonical events in this catalog; the legacy `auth_login` name is not accepted. Production events are posted to Plausible by `mobile/services/analytics/index.ts` when `EXPO_PUBLIC_PLAUSIBLE_DOMAIN` is configured, with `platform` set to `ios` or `android`. The app currently has no account-login flow or call site for `User Logged In`.
+
+#### `User Logged In`
+
+Fired after a user successfully logs in to an account. Do not use this event for local biometric or PIN authorization of a sensitive action.
+
+The base payload is sufficient; no event-specific properties are defined.
 
 #### `Notification Opened`
 

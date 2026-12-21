@@ -1,5 +1,6 @@
 export const ANALYTICS_EVENT_NAMES = [
   'Screen Viewed',
+  'User Logged In',
   'Notification Opened',
   'Notification Badge Cleared',
   'Language Detected',
@@ -42,7 +43,7 @@ export const ANALYTICS_EVENT_NAMES = [
 ] as const;
 
 /** Version of docs/analytics-spec.md that the payloads follow. */
-export const ANALYTICS_SPEC_VERSION = '1.1';
+export const ANALYTICS_SPEC_VERSION = '1.2';
 
 export type AnalyticsEventName = (typeof ANALYTICS_EVENT_NAMES)[number];
 export type AnalyticsPlatform = 'web' | 'ios' | 'android';

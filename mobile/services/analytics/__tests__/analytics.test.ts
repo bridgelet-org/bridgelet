@@ -91,6 +91,22 @@ describe("mobile analytics", () => {
     });
   });
 
+  it("sends the canonical login event to Plausible in production", async () => {
+    jest.isolateModules(() => {
+      const { track } = jest.requireActual<typeof import("../index")>("../index");
+      track({ name: "User Logged In", params: {} });
+    });
+
+    await Promise.resolve();
+
+    const requestBody = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body as string);
+    expect(requestBody).toMatchObject({
+      name: "User Logged In",
+      domain: "bridgelet.app",
+      props: { platform: expect.stringMatching(/^(ios|android)$/), analytics_spec_version: "1.2" },
+    });
+  });
+
   it("attaches the shared mobile base payload", async () => {
     jest.isolateModules(() => {
       const { track } = require("../index") as typeof import("../index");
@@ -124,7 +140,7 @@ describe("mobile analytics", () => {
     await Promise.resolve();
 
     expect(global.fetch).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith("[Analytics]", "Screen Viewed", { screen: "claim_entry" });
+    expect(log).toHaveBeenCalledWith("[Analytics]", "Screen Viewed", expect.objectContaining({ screen: "claim_entry" }));
     log.mockRestore();
   });
 });

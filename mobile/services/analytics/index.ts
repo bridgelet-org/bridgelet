@@ -46,6 +46,7 @@ export type AnalyticsEvent =
   | NamedEvent<"Notification Badge Cleared", { cleared_count: number }>
   | NamedEvent<"Language Detected", { language: string; confidence: number }>
   | NamedEvent<"Language Overridden", { from_language: string; to_language: string }>
+  | NamedEvent<"User Logged In", Record<string, never>>
   | NamedEvent<
       "Page Viewed",
       { journey: "shared"; page: string; entry_source: "unknown" }
