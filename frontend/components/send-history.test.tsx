@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SendHistory } from './send-history';
 import { listEphemeralAccounts, rotateClaimLink, type AccountStatus } from '@/lib/bridgelet';
+import { BridgeletApiError } from '@/lib/create-bridgelet-client';
 import { analytics } from '@/lib/analytics';
 
 vi.mock('@/lib/bridgelet', () => ({
@@ -41,6 +42,7 @@ describe('SendHistory (#956)', () => {
     rotateMock.mockReset();
     claimLinkCopiedMock.mockReset();
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('renders rows from the { accounts, total } response', async () => {
@@ -87,10 +89,13 @@ describe('SendHistory (#956)', () => {
 
     const link = await screen.findByTestId('recovered-claim-link-a1');
     expect(link).toHaveAttribute('href', claimUrl);
+    expect(screen.getByText(/old link no longer works/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /share on whatsapp/i })).toHaveAttribute(
       'href',
       expect.stringContaining(encodeURIComponent(claimUrl)),
     );
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
 
     await userEvent.click(screen.getByRole('button', { name: /copy link/i }));
 
@@ -118,6 +123,18 @@ describe('SendHistory (#956)', () => {
     await screen.findByText('10.0000000 XLM');
     expect(screen.queryByRole('button', { name: /get new link/i })).not.toBeInTheDocument();
   });
+
+  it.each(['initializing', 'claiming', 'partial_sweep', 'expired', 'failed'] as AccountStatus[])(
+    'hides Get new link for %s payments',
+    async (status) => {
+      listMock.mockResolvedValue({ accounts: [account('a1', status)], total: 1 });
+
+      render(<SendHistory />);
+
+      await screen.findByText('10.0000000 XLM');
+      expect(screen.queryByRole('button', { name: /get new link/i })).not.toBeInTheDocument();
+    },
+  );
 
   it('shows the empty state when there are no accounts', async () => {
     listMock.mockResolvedValue({ accounts: [], total: 0 });
@@ -163,5 +180,57 @@ describe('SendHistory (#956)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Network down');
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+  });
+
+  it('shows a sign-in action when the session has expired', async () => {
+    listMock.mockRejectedValue(
+      new BridgeletApiError({ error: { code: 'UNAUTHORIZED', message: 'Invalid token' } }, 401),
+    );
+
+    render(<SendHistory />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/session has expired/i);
+    expect(screen.getByRole('link', { name: /sign in again/i })).toHaveAttribute('href', '/send');
+  });
+
+  it('renders a stable error state for a missing payment list', async () => {
+    listMock.mockRejectedValue(
+      new BridgeletApiError({ error: { code: 'NOT_FOUND', message: 'Not found' } }, 404),
+    );
+
+    render(<SendHistory />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't find your payments/i);
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+  });
+
+  it('shows a sign-in action when claim-link rotation returns 401', async () => {
+    listMock.mockResolvedValue({ accounts: [account('a1')], total: 1 });
+    rotateMock.mockRejectedValue(
+      new BridgeletApiError({ error: { code: 'UNAUTHORIZED', message: 'Invalid token' } }, 401),
+    );
+
+    render(<SendHistory />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /get new link/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/session has expired/i);
+    expect(screen.getByRole('link', { name: /sign in again/i })).toHaveAttribute('href', '/send');
+  });
+
+  it('handles a missing payment during claim-link rotation without crashing', async () => {
+    listMock.mockResolvedValue({ accounts: [account('a1')], total: 1 });
+    rotateMock.mockRejectedValue(
+      new BridgeletApiError({ error: { code: 'NOT_FOUND', message: 'Not found' } }, 404),
+    );
+
+    render(<SendHistory />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /get new link/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be found/i);
+    expect(screen.getByRole('button', { name: /get new link/i })).toBeInTheDocument();
   });
 });

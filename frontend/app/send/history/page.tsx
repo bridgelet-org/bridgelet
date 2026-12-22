@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Sent payments',
-  description: 'Payments created through this app and their claim status.',
+  description: 'Payments you created.',
 };
 
 function SignedOutPrompt() {
@@ -32,10 +32,7 @@ export default async function SendHistoryPage() {
   const session = readSessionToken(cookieStore.get(SESSION_COOKIE)?.value);
 
   return (
-    <PageShell
-      title="Sent payments"
-      description="Payments created by your signed-in wallet, newest first. Claim links can be minted on demand."
-    >
+    <PageShell title="Sent payments" description="Payments you created">
       {session ? <SendHistory /> : <SignedOutPrompt />}
     </PageShell>
   );

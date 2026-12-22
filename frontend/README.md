@@ -53,11 +53,17 @@ port and a CORS origin that does not include the frontend.
 - **SDK port.** The SDK listens on the port set in *its own* `.env` (3001 in our
   setup), which is different from this frontend's 3000. Point both
   `NEXT_PUBLIC_API_BASE_URL` and `BRIDGELET_SDK_URL` at the SDK, not the app.
-- **Sender sessions.** Connecting Freighter signs a challenge from
-  `POST /api/auth/challenge`; `POST /api/auth/verify` exchanges it for an
-  SDK-issued sender JWT stored in an httpOnly `bridgelet_session` cookie.
-  Every `/api/accounts*` route handler requires that cookie and forwards the
-  user's token, returning `401` before calling the SDK when it is absent.
+- **Sender sessions.** Connecting Freighter asks the sender to sign in with a
+  challenge from `POST /api/auth/challenge`; `POST /api/auth/verify` exchanges
+  it for an SDK-issued sender JWT stored in an httpOnly `bridgelet_session`
+  cookie. Every `/api/accounts*` route handler requires that cookie and forwards
+  the user's token, returning `401` before calling the SDK when it is absent.
+  Signing out expires the cookie. Claim links are minted on demand and are never
+  written to `localStorage` or `sessionStorage`.
+- **Security headers.** `next.config.js` sends a
+  `Content-Security-Policy-Report-Only` header on every route. See
+  [`docs/security-model.mdx`](../docs/security-model.mdx) for the policy and the
+  report-only to enforce plan.
 - **Claim links.** Set the SDK's `CLAIM_BASE_URL` to the public frontend URL
   (`NEXT_PUBLIC_APP_URL`) so the link a recipient receives points at this app.
 - **Build-time URL.** `NEXT_PUBLIC_APP_URL` is inlined into the browser bundle
@@ -164,6 +170,10 @@ that is expected to 404 before falling back to backend signing.
   ```bash
   npm test
   ```
+
+  This runs the Vitest suite, including the account-route authorization tests,
+  session-cookie helpers, claim-link storage regression scan, and header checks.
+  CI runs the unit tests and the Playwright authorization regression spec.
 
 - E2E tests (Playwright → `http://localhost:3000`):
 

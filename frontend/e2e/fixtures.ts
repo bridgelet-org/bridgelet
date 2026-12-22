@@ -20,6 +20,15 @@ export const WALLET_PK = 'GCQCSGSQLB4TPCPVP6QKIVBAW5RQWYESS2WQI3KET2U4XKFACRJRQE
 /** A valid strkey destination for a claim sweep. */
 export const CLAIM_DESTINATION = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 
+/** A second valid Stellar public key used to assert per-sender isolation. */
+export const OTHER_WALLET_PK = CLAIM_DESTINATION;
+
+/** Local stub SDK base URL from playwright.config.ts. */
+export const STUB_SDK_URL = 'http://localhost:4100';
+
+/** Sentinel configured by playwright.config.ts to prove no shared token is forwarded. */
+export const SHARED_SDK_TOKEN_SENTINEL = 'shared-admin-token-must-not-be-used';
+
 /** Legacy storage key removed by issue #1350. */
 export const LEGACY_CLAIM_LINKS_KEY = 'bridgelet_claim_links';
 
@@ -66,14 +75,16 @@ async function setupPage(page: Page, publicKey = WALLET_PK): Promise<void> {
         .then((regs) => regs.forEach((reg) => reg.unregister()));
     }
 
-    localStorage.setItem(
-      'bridgelet_wallet',
-      JSON.stringify({ publicKey: key, type: 'freighter' }),
-    );
+    localStorage.setItem('bridgelet_wallet', JSON.stringify({ publicKey: key, type: 'freighter' }));
 
     const origPostMessage = window.postMessage.bind(window);
     window.postMessage = function (data: unknown, ...args: unknown[]) {
-      const msg = data as { source?: string; type?: string; transactionXdr?: string; messageId?: string };
+      const msg = data as {
+        source?: string;
+        type?: string;
+        transactionXdr?: string;
+        messageId?: string;
+      };
       if (msg && msg.source === 'FREIGHTER_EXTERNAL_MSG_REQUEST') {
         const respond = (extra: Record<string, unknown>) => {
           setTimeout(() => {
@@ -129,9 +140,10 @@ export class SendFlowPage {
 
   async connectWallet(): Promise<void> {
     await press(this.page, this.page.getByRole('button', { name: /connect freighter wallet/i }));
-    await expect(
-      this.page.getByRole('heading', { name: /step 2 of 4: set expiry/i }),
-    ).toBeVisible({ timeout: 15_000 });
+    await press(this.page, this.page.getByRole('button', { name: /sign in with freighter/i }));
+    await expect(this.page.getByRole('heading', { name: /step 2 of 4: set expiry/i })).toBeVisible({
+      timeout: 15_000,
+    });
   }
 
   async goThroughExpiry(): Promise<void> {

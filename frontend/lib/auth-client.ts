@@ -10,6 +10,22 @@ interface ChallengeResponse {
   expiresAt: string;
 }
 
+interface SessionResponse {
+  authenticated?: unknown;
+  address?: unknown;
+}
+
+async function currentSessionAddress(): Promise<string | null> {
+  try {
+    const response = await fetch('/api/auth/session');
+    if (!response.ok) return null;
+    const body = (await response.json()) as SessionResponse;
+    return body.authenticated === true && typeof body.address === 'string' ? body.address : null;
+  } catch {
+    return null;
+  }
+}
+
 async function responseError(response: Response): Promise<string> {
   const body = (await response.json().catch(() => null)) as {
     error?: unknown;
@@ -25,6 +41,11 @@ async function responseError(response: Response): Promise<string> {
 }
 
 export async function signInWithWallet(address: string): Promise<AuthSession> {
+  const existingAddress = await currentSessionAddress();
+  if (existingAddress && existingAddress !== address) {
+    await signOut();
+  }
+
   const challengeResponse = await fetch('/api/auth/challenge', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

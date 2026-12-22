@@ -221,6 +221,8 @@ describe('resolveSessionId (§9.3 inactivity window)', () => {
 });
 
 describe('getSessionIdWithInactivity (browser entry point)', () => {
+  const originalSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+
   beforeEach(() => {
     sessionStorage.clear();
   });
@@ -228,9 +230,12 @@ describe('getSessionIdWithInactivity (browser entry point)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    // Removes the throwing getter installed by the property-access test so
-    // jsdom's prototype getter is visible again.
-    Reflect.deleteProperty(globalThis, 'sessionStorage');
+    // Restores the descriptor replaced or deleted by the throwing-getter test.
+    if (originalSessionStorage) {
+      Object.defineProperty(globalThis, 'sessionStorage', originalSessionStorage);
+    } else {
+      Reflect.deleteProperty(globalThis, 'sessionStorage');
+    }
   });
 
   it('mints a UUID-shaped id and persists it under the expected keys', () => {
