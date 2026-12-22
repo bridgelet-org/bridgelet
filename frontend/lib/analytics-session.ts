@@ -158,9 +158,9 @@ export function getSessionIdWithInactivity(generateId: () => string): string {
  * access, not on the method calls.
  */
 function browserSessionStorage(): SessionStorageLike | null {
-  if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
   try {
-    return sessionStorage;
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
   } catch {
     // Storage blocked at the property-access level.
     return null;

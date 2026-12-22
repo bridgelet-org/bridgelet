@@ -11,7 +11,8 @@ const FORWARDABLE_RESPONSE_HEADERS = ['content-type', 'retry-after'];
 
 const CREATE_LIMIT = 10;
 const CREATE_WINDOW_MS = 60_000;
-const createAttempts = new Map<string, number[]>();
+const createAttemptsByIp = new Map<string, number[]>();
+const createAttemptsBySession = new Map<string, number[]>();
 
 class ConfigError extends Error {}
 
@@ -23,10 +24,27 @@ function assertConfigured(): { sdkUrl: string } {
   return { sdkUrl: SDK_URL };
 }
 
-function clientKey(req: NextRequest, address: string): string {
+function clientIp(req: NextRequest): string {
   const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const ip = forwarded ?? req.headers.get('x-real-ip') ?? 'local';
-  return `${ip}:${address}`;
+  return forwarded ?? req.headers.get('x-real-ip') ?? 'local';
+}
+
+function recentAttempts(map: Map<string, number[]>, key: string, now: number): number[] {
+  const attempts = (map.get(key) ?? []).filter((timestamp) => now - timestamp < CREATE_WINDOW_MS);
+  if (attempts.length === 0) {
+    map.delete(key);
+  } else {
+    map.set(key, attempts);
+  }
+  return attempts;
+}
+
+function retryAfter(attempts: number[], now: number): { allowed: false; retryAfter: number } {
+  const oldest = attempts[0] ?? now;
+  return {
+    allowed: false,
+    retryAfter: Math.max(1, Math.ceil((oldest + CREATE_WINDOW_MS - now) / 1000)),
+  };
 }
 
 function checkCreateRateLimit(
@@ -34,20 +52,21 @@ function checkCreateRateLimit(
   address: string,
 ): { allowed: true } | { allowed: false; retryAfter: number } {
   const now = Date.now();
-  const key = clientKey(req, address);
-  const attempts = (createAttempts.get(key) ?? []).filter(
-    (timestamp) => now - timestamp < CREATE_WINDOW_MS,
-  );
-  if (attempts.length >= CREATE_LIMIT) {
-    createAttempts.set(key, attempts);
-    const oldest = attempts[0] ?? now;
-    return {
-      allowed: false,
-      retryAfter: Math.max(1, Math.ceil((oldest + CREATE_WINDOW_MS - now) / 1000)),
-    };
+  const ip = clientIp(req);
+  const ipAttempts = recentAttempts(createAttemptsByIp, ip, now);
+  const sessionAttempts = recentAttempts(createAttemptsBySession, address, now);
+
+  if (ipAttempts.length >= CREATE_LIMIT) {
+    return retryAfter(ipAttempts, now);
   }
-  attempts.push(now);
-  createAttempts.set(key, attempts);
+  if (sessionAttempts.length >= CREATE_LIMIT) {
+    return retryAfter(sessionAttempts, now);
+  }
+
+  ipAttempts.push(now);
+  sessionAttempts.push(now);
+  createAttemptsByIp.set(ip, ipAttempts);
+  createAttemptsBySession.set(address, sessionAttempts);
   return { allowed: true };
 }
 

@@ -292,34 +292,40 @@ export function createDeduplicationStore(
   maxEntries: number = DEDUP_MAX_ENTRIES,
   ttlMs: number = DEDUP_TTL_MS,
 ): DeduplicationStore {
-  const seen = new Map<string, number>();
+  const firstSeen = new Map<string, number>();
+  const recency = new Map<string, number>();
 
   function prune(now: number): void {
-    for (const [key, recordedAt] of seen) {
-      if (now - recordedAt >= ttlMs) seen.delete(key);
+    for (const [key, recordedAt] of firstSeen) {
+      if (now - recordedAt >= ttlMs) {
+        firstSeen.delete(key);
+        recency.delete(key);
+      }
     }
   }
 
   return {
     isDuplicate(key, now = Date.now()) {
       prune(now);
-      if (seen.has(key)) {
+      if (firstSeen.has(key)) {
         // Refresh recency so a hot claim is not evicted by the cap while
-        // older idle claims are.
-        seen.delete(key);
-        seen.set(key, now);
+        // older idle claims are. TTL stays anchored to the first sighting.
+        recency.delete(key);
+        recency.set(key, now);
         return true;
       }
-      seen.set(key, now);
-      while (seen.size > maxEntries) {
-        const oldest = seen.keys().next();
+      firstSeen.set(key, now);
+      recency.set(key, now);
+      while (firstSeen.size > maxEntries) {
+        const oldest = recency.keys().next();
         if (oldest.done) break;
-        seen.delete(oldest.value);
+        recency.delete(oldest.value);
+        firstSeen.delete(oldest.value);
       }
       return false;
     },
     size() {
-      return seen.size;
+      return firstSeen.size;
     },
   };
 }

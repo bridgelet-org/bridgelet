@@ -24,7 +24,9 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: './test-results',
   fullyParallel: false,
-  workers: process.env['CI'] ? 1 : undefined,
+  // The stub SDK and dev server are shared by the whole suite, so run specs
+  // serially locally as well as in CI to keep mutable stub state deterministic.
+  workers: 1,
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 2 : 0,
   reporter: process.env['CI'] ? 'github' : 'list',
@@ -48,7 +50,7 @@ export default defineConfig({
   webServer: [
     {
       command: 'node e2e/stub-sdk.mjs',
-      url: `${STUB_URL}/accounts`,
+      url: `${STUB_URL}/__stub/requests`,
       reuseExistingServer: !process.env['CI'],
       timeout: 30_000,
       stdout: 'pipe',
@@ -66,6 +68,9 @@ export default defineConfig({
         // Point the app at the stub so the real Next proxy + claim flow hit
         // deterministic responses instead of a live SDK / Horizon / testnet.
         BRIDGELET_SDK_URL: STUB_URL,
+        // Sentinel proving browser-reachable routes never fall back to a
+        // shared server token (issue #1348).
+        BRIDGELET_SDK_TOKEN: 'shared-admin-token-must-not-be-used',
         NEXT_PUBLIC_API_BASE_URL: STUB_URL,
         NEXT_PUBLIC_HORIZON_URL: `${STUB_URL}/horizon`,
         NEXT_PUBLIC_APP_URL: APP_URL,
