@@ -24,8 +24,8 @@ vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
 });
 
 vi.mock('@/lib/wallet', () => ({
-  signFreighterTransaction: vi.fn(),
-  isFreighterTransactionSigningAvailable: vi.fn(),
+  signVarialTransaction: vi.fn(),
+  isVarialTransactionSigningAvailable: vi.fn(),
 }));
 
 import { fundEphemeralAccount } from '@/lib/fund-ephemeral-account';

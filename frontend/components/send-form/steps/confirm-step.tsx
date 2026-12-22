@@ -11,10 +11,10 @@ import {
   type EphemeralAccount,
 } from '@/lib/bridgelet';
 import {
-  FreighterSenderSigningError,
-  toCreateAccountRequestWithFreighterSignature,
-  tryFreighterSenderSigning,
-} from '@/lib/freighter-sender-signing';
+  VarialSenderSigningError,
+  toCreateAccountRequestWithVarialSignature,
+  tryVarialSenderSigning,
+} from '@/lib/varial-sender-signing';
 import {
   classifyAccountCreationError,
   AccountCreationErrorCode,
@@ -36,15 +36,15 @@ const MAX_RETRIES = 3;
 const client = new BridgeletClient();
 
 function classifyError(err: unknown): AccountCreationErrorInfo {
-  if (err instanceof FreighterSenderSigningError) {
+  if (err instanceof VarialSenderSigningError) {
     return {
       code: AccountCreationErrorCode.INVALID_REQUEST,
       userMessage: err.message,
       retryable: err.code === 'USER_REJECTED',
       suggestion:
         err.code === 'SIGNER_MISMATCH'
-          ? 'Reconnect the Freighter wallet that funds this payment, then try again.'
-          : 'Approve the Freighter prompt, or go back and reconnect your wallet.',
+          ? 'Reconnect the Varial wallet that funds this payment, then try again.'
+          : 'Approve the Varial prompt, or go back and reconnect your wallet.',
     };
   }
   if (err instanceof FundingError) {
@@ -62,9 +62,9 @@ function classifyError(err: unknown): AccountCreationErrorInfo {
         err.code === 'INSUFFICIENT_BALANCE',
       suggestion:
         err.code === 'SIGNER_MISMATCH'
-          ? 'Reconnect the Freighter wallet you selected, then try again.'
+          ? 'Reconnect the Varial wallet you selected, then try again.'
           : err.code === 'MISSING_TRUSTLINE'
-            ? 'Add a trustline for this asset in Freighter, then try again.'
+            ? 'Add a trustline for this asset in Varial, then try again.'
             : err.code === 'INSUFFICIENT_BALANCE'
               ? 'Top up your wallet balance, then try again.'
               : err.code === 'UNSUPPORTED_ASSET'
@@ -91,7 +91,7 @@ type ConfirmStepProps = {
 type SubmitPhase =
   | 'idle'
   | 'preparing'
-  | 'awaiting-freighter'
+  | 'awaiting-varial'
   | 'submitting'
   | 'funding'
   | 'success';
@@ -103,7 +103,7 @@ const STATUS_POLL_MAX_MS = 120_000;
 
 export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
   const [submitPhase, setSubmitPhase] = useState<SubmitPhase>('idle');
-  const [signingModeUsed, setSigningModeUsed] = useState<'freighter-client' | 'backend' | null>(
+  const [signingModeUsed, setSigningModeUsed] = useState<'varial-client' | 'backend' | null>(
     null,
   );
   const [errorInfo, setErrorInfo] = useState<AccountCreationErrorInfo | null>(null);
@@ -164,15 +164,15 @@ export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
       if (!account) {
         const payload = buildCreateAccountPayload();
 
-        setSubmitPhase('awaiting-freighter');
-        const signing = await tryFreighterSenderSigning(client, payload);
+        setSubmitPhase('awaiting-varial');
+        const signing = await tryVarialSenderSigning(client, payload);
 
         setSubmitPhase('submitting');
-        if (signing.mode === 'freighter-client') {
+        if (signing.mode === 'varial-client') {
           account = await createEphemeralAccount(
-            toCreateAccountRequestWithFreighterSignature(payload, signing.signed),
+            toCreateAccountRequestWithVarialSignature(payload, signing.signed),
           );
-          setSigningModeUsed('freighter-client');
+          setSigningModeUsed('varial-client');
         } else {
           account = await createEphemeralAccount(payload);
           setSigningModeUsed('backend');
@@ -283,7 +283,7 @@ export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
     analytics.paymentConfirmed({
       assetType: state.assetCode,
       expiryDays: state.expiresInHours / 24,
-      walletType: 'Freighter',
+      walletType: 'Varial',
     });
     executeCreateAccount(1);
   }
@@ -312,9 +312,9 @@ export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
   }
 
   function submittingLabel(): string {
-    if (submitPhase === 'awaiting-freighter') return 'Waiting for Freighter…';
+    if (submitPhase === 'awaiting-varial') return 'Waiting for Varial…';
     if (submitPhase === 'preparing') return 'Preparing transaction…';
-    if (submitPhase === 'funding') return 'Approve the payment in Freighter…';
+    if (submitPhase === 'funding') return 'Approve the payment in Varial…';
     return 'Sending…';
   }
 
@@ -469,7 +469,7 @@ export function ConfirmStep({ state, onBack }: ConfirmStepProps) {
         )}
         <div className="flex justify-between py-1.5">
           <dt className="font-medium text-slate-700 dark:text-slate-300">Signing</dt>
-          <dd className="text-slate-600 dark:text-slate-400">Freighter (experimental) with backend fallback</dd>
+          <dd className="text-slate-600 dark:text-slate-400">Varial (experimental) with backend fallback</dd>
         </div>
       </dl>
 

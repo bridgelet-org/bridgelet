@@ -27,24 +27,24 @@ export function NoWalletGuide() {
             <li>Copy your Stellar address from the Receive screen and paste it above.</li>
           </ol>
           <p>
-            <strong>Option 2 (Freighter, browser extension):</strong>
+            <strong>Option 2 (Varial, browser extension):</strong>
           </p>
           <ol className="list-decimal list-inside space-y-1 ml-2">
             <li>
               Install{' '}
               <a
-                href="https://freighter.app"
+                href="https://varialwallet.com"
                 className="underline"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Freighter
+                Varial
               </a>{' '}
               for Chrome or Firefox.
             </li>
             <li>Create a wallet and save your recovery phrase safely.</li>
             <li>
-              Click <em>Connect Freighter</em> above to auto-fill your address.
+              Click <em>Connect Varial</em> above to auto-fill your address.
             </li>
           </ol>
         </div>

@@ -1,13 +1,13 @@
-import freighter from '@stellar/freighter-api';
+import varial from '@stellar/varial-sdk';
 
-export type WalletType = 'freighter' | 'lobstr' | 'generated';
+export type WalletType = 'varial' | 'lobstr' | 'generated';
 
 export interface ConnectedWallet {
   publicKey: string;
   type: WalletType;
 }
 
-export interface SignedFreighterTransaction {
+export interface SignedVarialTransaction {
   signedTxXdr: string;
   signerAddress: string;
   networkPassphrase: string;
@@ -45,45 +45,45 @@ export function clearPersistedWallet(): void {
   localStorage.removeItem(STORAGE_KEY);
 }
 
-// Connect via Freighter browser extension
-export async function connectFreighter(): Promise<ConnectedWallet> {
-  const isAvailable = await freighter.isConnected();
+// Connect via Varial browser extension
+export async function connectVarial(): Promise<ConnectedWallet> {
+  const isAvailable = await varial.isConnected();
   if (!isAvailable) {
     throw new Error(
-      'Freighter extension not found. Please install it from freighter.app and refresh.',
+      'Varial extension not found. Please install it from varialwallet.com and refresh.',
     );
   }
 
-  // Request access: this opens the Freighter popup
-  await freighter.requestAccess();
+  // Request access: this opens the Varial popup
+  await varial.requestAccess();
 
-  const { address } = await freighter.getAddress();
+  const { address } = await varial.getAddress();
   if (!address) {
-    throw new Error('Freighter did not return a public key. Did you approve the request?');
+    throw new Error('Varial did not return a public key. Did you approve the request?');
   }
 
-  return { publicKey: address, type: 'freighter' };
+  return { publicKey: address, type: 'varial' };
 }
 
-export function isFreighterTransactionSigningAvailable(): boolean {
-  const maybeSigner = (freighter as unknown as { signTransaction?: unknown }).signTransaction;
+export function isVarialTransactionSigningAvailable(): boolean {
+  const maybeSigner = (varial as unknown as { signTransaction?: unknown }).signTransaction;
   return typeof maybeSigner === 'function';
 }
 
-export async function signFreighterTransaction(
+export async function signVarialTransaction(
   unsignedTxXdr: string,
-): Promise<SignedFreighterTransaction> {
+): Promise<SignedVarialTransaction> {
   if (!unsignedTxXdr.trim()) {
     throw new Error('Missing unsigned transaction XDR from server.');
   }
 
-  if (!isFreighterTransactionSigningAvailable()) {
-    throw new Error('Freighter transaction signing is not available in this environment.');
+  if (!isVarialTransactionSigningAvailable()) {
+    throw new Error('Varial transaction signing is not available in this environment.');
   }
 
   const networkPassphrase = resolveNetworkPassphrase();
   const signResult = await (
-    freighter as unknown as {
+    varial as unknown as {
       signTransaction: (
         xdr: string,
         options: { networkPassphrase: string },
@@ -98,12 +98,12 @@ export async function signFreighterTransaction(
     '';
 
   if (!signedTxXdr) {
-    throw new Error('Freighter did not return a signed transaction.');
+    throw new Error('Varial did not return a signed transaction.');
   }
 
-  const { address } = await freighter.getAddress();
+  const { address } = await varial.getAddress();
   if (!address) {
-    throw new Error('Freighter did not return a signer address.');
+    throw new Error('Varial did not return a signer address.');
   }
 
   return {
@@ -117,7 +117,7 @@ export async function signFreighterTransaction(
 // The user scans a QR or taps the link, approves, and we read back their key
 // For MVP: we just open the LOBSTR website and ask them to paste their address
 export async function connectLobstr(): Promise<ConnectedWallet> {
-  // LOBSTR doesn't have a JS SDK for web connection like Freighter does.
+  // LOBSTR doesn't have a JS SDK for web connection like Varial does.
   // The flow here is: open LOBSTR, the user copies their public key, pastes it back.
   // This function returns a placeholder: the UI handles the paste step.
   throw new Error('USE_PASTE_FLOW');

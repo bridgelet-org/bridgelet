@@ -53,7 +53,7 @@ port and a CORS origin that does not include the frontend.
 - **SDK port.** The SDK listens on the port set in *its own* `.env` (3001 in our
   setup), which is different from this frontend's 3000. Point both
   `NEXT_PUBLIC_API_BASE_URL` and `BRIDGELET_SDK_URL` at the SDK, not the app.
-- **Sender sessions.** Connecting Freighter asks the sender to sign in with a
+- **Sender sessions.** Connecting Varial asks the sender to sign in with a
   challenge from `POST /api/auth/challenge`; `POST /api/auth/verify` exchanges
   it for an SDK-issued sender JWT stored in an httpOnly `bridgelet_session`
   cookie. Every `/api/accounts*` route handler requires that cookie and forwards
@@ -142,20 +142,20 @@ const account: EphemeralAccount = await createEphemeralAccount({
 - **Errors**: non-2xx responses are parsed into typed errors: `RateLimitError` on 429 (exposes `retryAfter`) and `BridgeletApiError` otherwise (exposes `statusCode` and the backend error code). `lib/account-errors.ts` maps these to user-facing messages.
 - **Retries**: transient network failures and 5xx responses are retried with exponential backoff by the underlying `BridgeletClient` (`lib/create-bridgelet-client.ts`).
 
-## Freighter sender signing (experimental, off by default)
+## Varial sender signing (experimental, off by default)
 
-The confirm step can optionally ask Freighter to sign the account-creation
+The confirm step can optionally ask Varial to sign the account-creation
 transaction. This experiment is **disabled by default** because the SDK does
 not implement `POST /accounts/prepare` yet, so enabling it only adds a request
 that is expected to 404 before falling back to backend signing.
 
-- `NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING`: set to `true` (or `1`/`on`/`yes`)
+- `NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING`: set to `true` (or `1`/`on`/`yes`)
   to opt in; empty or `false` keeps the default backend-signing-only path.
 - With the flag off, the default send makes **no** request to
   `/api/accounts/prepare`.
-- The dormant code (`lib/freighter-sender-signing.ts`,
+- The dormant code (`lib/varial-sender-signing.ts`,
   `app/api/accounts/prepare/route.ts`) is kept for the SDK follow-up described
-  in [`docs/experiments/freighter-sender-signing.md`](../docs/experiments/freighter-sender-signing.md).
+  in [`docs/experiments/varial-sender-signing.md`](../docs/experiments/varial-sender-signing.md).
 
 ## Quality checks
 
@@ -183,7 +183,7 @@ that is expected to 404 before falling back to backend signing.
   ```
 
   The suite is hermetic: it starts a local stub SDK + Horizon
-  (`e2e/stub-sdk.mjs`) and replaces Freighter with a `window.postMessage`
+  (`e2e/stub-sdk.mjs`) and replaces Varial with a `window.postMessage`
   responder (`e2e/fixtures.ts`), so it never touches Stellar testnet, the real
   SDK, a browser extension, or any secret. Optionally, a full manual testnet
   smoke test can be run against a real SDK instance: see

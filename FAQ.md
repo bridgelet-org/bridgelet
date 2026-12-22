@@ -293,7 +293,7 @@ const redemption = await fetch('/claims/redeem', {
 - **Desktop/Laptop:** Full browser support
 - **Tablet:** Responsive design adapts to screen size
 
-The only requirement is a web browser and internet connection. Recipients do not need to install any apps to claim funds, though they will need a Stellar wallet (which can be browser-based like Freighter or Albedo).
+The only requirement is a web browser and internet connection. Recipients do not need to install any apps to claim funds, though they will need a Stellar wallet (which can be browser-based like Varial or Albedo).
 
 ### What API endpoints are available?
 

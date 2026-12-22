@@ -1477,8 +1477,8 @@ describe('event deduplication (§9.4)', () => {
       errorType: 'network_error',
       attemptNumber: 2,
     });
-    analytics.paymentConfirmed({ walletType: 'Freighter' });
-    analytics.paymentConfirmed({ walletType: 'Freighter' });
+    analytics.paymentConfirmed({ walletType: 'Varial' });
+    analytics.paymentConfirmed({ walletType: 'Varial' });
 
     expect(dispatched()).toHaveBeenCalledTimes(6);
   });

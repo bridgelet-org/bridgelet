@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mockSignFreighterTransaction = vi.fn();
+const mockSignVarialTransaction = vi.fn();
 
 vi.mock('@/lib/wallet', () => ({
-  signFreighterTransaction: (...args: unknown[]) => mockSignFreighterTransaction(...args),
+  signVarialTransaction: (...args: unknown[]) => mockSignVarialTransaction(...args),
 }));
 
 import { signInWithWallet, signOut } from '@/lib/auth-client';
@@ -23,7 +23,7 @@ describe('auth-client', () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
-    mockSignFreighterTransaction.mockReset();
+    mockSignVarialTransaction.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -50,7 +50,7 @@ describe('auth-client', () => {
       }
       throw new Error(`Unexpected request: ${url}`);
     });
-    mockSignFreighterTransaction.mockResolvedValue({
+    mockSignVarialTransaction.mockResolvedValue({
       signedTxXdr: 'signed-challenge',
       signerAddress: ADDRESS_B,
       networkPassphrase: 'Test SDF Network ; September 2015',
@@ -67,7 +67,7 @@ describe('auth-client', () => {
     ]);
   });
 
-  it('rejects when Freighter signs with a different address and skips verify', async () => {
+  it('rejects when Varial signs with a different address and skips verify', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === '/api/auth/session') {
@@ -81,7 +81,7 @@ describe('auth-client', () => {
       }
       throw new Error(`Unexpected request: ${url}`);
     });
-    mockSignFreighterTransaction.mockResolvedValue({
+    mockSignVarialTransaction.mockResolvedValue({
       signedTxXdr: 'signed-challenge',
       signerAddress: ADDRESS_B,
       networkPassphrase: 'Test SDF Network ; September 2015',

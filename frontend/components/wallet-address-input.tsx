@@ -85,12 +85,12 @@ export function WalletAddressInput({
         </a>
         {' or '}
         <a
-          href="https://freighter.app"
+          href="https://varialwallet.com"
           target="_blank"
           rel="noopener noreferrer"
           className="underline hover:text-slate-800"
         >
-          Freighter
+          Varial
         </a>
         .
       </p>

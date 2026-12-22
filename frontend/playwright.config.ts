@@ -2,7 +2,7 @@
  * Playwright configuration for the frontend e2e suite (issue #767).
  *
  * The suite runs against a tiny local **stub SDK** (see `e2e/stub-sdk.mjs`)
- * plus a stubbed Freighter wallet, so it is fully deterministic and never
+ * plus a stubbed Varial wallet, so it is fully deterministic and never
  * touches Stellar testnet, bridgelet-sdk, or a real extension.
  *
  * Two web servers start before the tests:
@@ -76,9 +76,9 @@ export default defineConfig({
         NEXT_PUBLIC_APP_URL: APP_URL,
         NEXT_PUBLIC_USE_MOCKS: 'false',
         NEXT_PUBLIC_CRYPTO_NETWORK: 'stellar-testnet',
-        // Keep the experimental Freighter sender-signing off (issue #766) so the
+        // Keep the experimental Varial sender-signing off (issue #766) so the
         // default send makes no request to /api/accounts/prepare.
-        NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING: 'false',
+        NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING: 'false',
         // Never fetch a live CoinGecko rate during the suite.
         NEXT_PUBLIC_SUPPORT_EMAIL: 'support@example.com',
       },
