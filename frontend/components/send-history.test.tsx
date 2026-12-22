@@ -2,12 +2,12 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SendHistory } from './send-history';
-import { listEphemeralAccounts, type AccountStatus } from '@/lib/bridgelet';
+import { listEphemeralAccounts, rotateClaimLink, type AccountStatus } from '@/lib/bridgelet';
 import { analytics } from '@/lib/analytics';
-import { rememberClaimLink } from '@/lib/claim-links';
 
 vi.mock('@/lib/bridgelet', () => ({
   listEphemeralAccounts: vi.fn(),
+  rotateClaimLink: vi.fn(),
   listAccountEvents: vi.fn(),
 }));
 
@@ -19,6 +19,7 @@ vi.mock('@/lib/analytics', () => ({
 }));
 
 const listMock = vi.mocked(listEphemeralAccounts);
+const rotateMock = vi.mocked(rotateClaimLink);
 const claimLinkCopiedMock = vi.mocked(analytics.claimLinkCopied);
 
 function account(id: string, status: AccountStatus = 'pending_claim') {
@@ -37,6 +38,7 @@ function account(id: string, status: AccountStatus = 'pending_claim') {
 describe('SendHistory (#956)', () => {
   beforeEach(() => {
     listMock.mockReset();
+    rotateMock.mockReset();
     claimLinkCopiedMock.mockReset();
     window.localStorage.clear();
   });
@@ -68,17 +70,20 @@ describe('SendHistory (#956)', () => {
     expect(screen.queryByText(/another-senders-token/i)).not.toBeInTheDocument();
   });
 
-  it('recovers a claim link remembered by this browser and copies it', async () => {
-    const claimUrl = 'https://app.example/claim/recovered-token';
+  it('mints a fresh claim link on demand and copies it', async () => {
+    const claimUrl = 'https://app.example/claim/fresh-token';
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText },
     });
-    rememberClaimLink('a1', claimUrl);
+    rotateMock.mockResolvedValue({ claimUrl });
     listMock.mockResolvedValue({ accounts: [account('a1', 'pending_claim')], total: 1 });
 
     render(<SendHistory />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /get new link/i }));
+    expect(rotateMock).toHaveBeenCalledWith('a1');
 
     const link = await screen.findByTestId('recovered-claim-link-a1');
     expect(link).toHaveAttribute('href', claimUrl);
@@ -97,23 +102,21 @@ describe('SendHistory (#956)', () => {
     });
   });
 
-  it('recovers a remembered claim link while the payment is still confirming', async () => {
-    rememberClaimLink('a1', 'https://app.example/claim/pending-token');
+  it('offers a new link while the payment is still confirming', async () => {
     listMock.mockResolvedValue({ accounts: [account('a1', 'pending_payment')], total: 1 });
 
     render(<SendHistory />);
 
-    expect(await screen.findByTestId('recovered-claim-link-a1')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /get new link/i })).toBeInTheDocument();
   });
 
-  it('does not show a remembered claim link after the payment is claimed', async () => {
-    rememberClaimLink('a1', 'https://app.example/claim/claimed-token');
+  it('does not offer a new link after the payment is claimed', async () => {
     listMock.mockResolvedValue({ accounts: [account('a1', 'claimed')], total: 1 });
 
     render(<SendHistory />);
 
     await screen.findByText('10.0000000 XLM');
-    expect(screen.queryByTestId('recovered-claim-link-a1')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /get new link/i })).not.toBeInTheDocument();
   });
 
   it('shows the empty state when there are no accounts', async () => {

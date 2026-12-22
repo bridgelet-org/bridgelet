@@ -52,6 +52,11 @@ export interface AccountsListResponse {
   total: number;
 }
 
+/** Response from POST /accounts/:id/claim-link. Returned once. */
+export interface ClaimLinkResponse {
+  claimUrl: string;
+}
+
 /** Mirrors bridgelet-sdk's `AccountEventType` audit-log union. */
 export type AccountEventType =
   | 'created'
@@ -159,6 +164,10 @@ export function listEphemeralAccounts(
 
 export function listAccountEvents(accountId: string): Promise<AccountEvent[]> {
   return defaultClient().listAccountEvents(accountId);
+}
+
+export function rotateClaimLink(accountId: string): Promise<ClaimLinkResponse> {
+  return defaultClient().rotateClaimLink(accountId);
 }
 
 export function redeemClaim(

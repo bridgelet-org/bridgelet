@@ -2,19 +2,17 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { listEphemeralAccounts, type EphemeralAccount } from '@/lib/bridgelet';
+import { listEphemeralAccounts, rotateClaimLink, type EphemeralAccount } from '@/lib/bridgelet';
 import { RateLimitError } from '@/lib/create-bridgelet-client';
 import { analytics } from '@/lib/analytics';
-import { getRememberedClaimLinks } from '@/lib/claim-links';
 import { PaymentTimeline } from '@/components/payment-timeline';
 
 /**
  * Sender-facing list of payments.
  *
- * Server-provided `claimUrl` values are deliberately ignored because the
- * accounts endpoint is app-wide, not sender-scoped. A claim link is shown only
- * when this browser remembered it at creation time, allowing the sender to
- * recover the link after closing the success screen.
+ * The accounts endpoint is scoped to the signed-in sender. Claim links are
+ * never persisted in browser storage: a fresh link is minted on demand via
+ * POST /accounts/:id/claim-link and shown once for the current page view.
  */
 
 const PAGE_SIZE = 10;
@@ -104,7 +102,9 @@ export function SendHistory() {
   // Tracked separately from `accounts.length` so the Next button stays disabled
   // while a page is in flight and reflects the last loaded page size.
   const [hasMore, setHasMore] = useState(false);
-  const [rememberedClaimLinks, setRememberedClaimLinks] = useState<Record<string, string>>({});
+  const [rotatedClaimLinks, setRotatedClaimLinks] = useState<Record<string, string>>({});
+  const [rotatingAccountId, setRotatingAccountId] = useState<string | null>(null);
+  const [rotateError, setRotateError] = useState<string | null>(null);
   const [copiedAccountId, setCopiedAccountId] = useState<string | null>(null);
 
   const load = useCallback(async (nextOffset: number) => {
@@ -135,9 +135,22 @@ export function SendHistory() {
     void load(offset);
   }, [load, offset]);
 
-  useEffect(() => {
-    setRememberedClaimLinks(getRememberedClaimLinks());
-  }, []);
+  async function handleGetNewLink(accountId: string) {
+    setRotatingAccountId(accountId);
+    setRotateError(null);
+    try {
+      const { claimUrl } = await rotateClaimLink(accountId);
+      setRotatedClaimLinks((previous) => ({ ...previous, [accountId]: claimUrl }));
+    } catch (err) {
+      if (err instanceof RateLimitError) {
+        setRotateError(err.message);
+      } else {
+        setRotateError(err instanceof Error ? err.message : 'Could not create a new claim link.');
+      }
+    } finally {
+      setRotatingAccountId(null);
+    }
+  }
 
   async function handleCopyClaimLink(accountId: string, claimUrl: string) {
     try {
@@ -187,11 +200,18 @@ export function SendHistory() {
 
   return (
     <div className="space-y-4">
+      {rotateError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950"
+        >
+          <p className="text-sm text-red-700 dark:text-red-300">{rotateError}</p>
+        </div>
+      )}
       <ul className="space-y-3">
         {safeAccounts.map((account) => {
-          const claimUrl = RECOVERABLE_CLAIM_STATUSES.has(account.status)
-            ? rememberedClaimLinks[account.accountId]
-            : undefined;
+          const recoverable = RECOVERABLE_CLAIM_STATUSES.has(account.status);
+          const claimUrl = recoverable ? rotatedClaimLinks[account.accountId] : undefined;
           const whatsappShareUrl = claimUrl
             ? `https://wa.me/?text=${encodeURIComponent(
                 `Here is your payment claim link via Bridgelet: ${claimUrl}`,
@@ -217,10 +237,23 @@ export function SendHistory() {
                 <span>Expires {formatDate(account.expiresAt)}</span>
               </div>
 
+              {recoverable && !claimUrl && (
+                <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => void handleGetNewLink(account.accountId)}
+                    disabled={rotatingAccountId === account.accountId}
+                    className="rounded border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {rotatingAccountId === account.accountId ? 'Generating...' : 'Get new link'}
+                  </button>
+                </div>
+              )}
+
               {claimUrl && whatsappShareUrl && (
                 <div className="mt-3 space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
                   <p className="break-all text-xs text-slate-600 dark:text-slate-300">
-                    Claim link saved in this browser:{' '}
+                    New claim link:{' '}
                     <a
                       href={claimUrl}
                       data-testid={`recovered-claim-link-${account.accountId}`}

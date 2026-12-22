@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { connectFreighter } from '@/lib/wallet';
+import { signInWithWallet, signOut } from '@/lib/auth-client';
 import { ChainSelector } from '@/components/chain-selector';
 import { analytics } from '@/lib/analytics';
 
@@ -19,6 +20,12 @@ export function ConnectStep({ publicKey, onConnected }: ConnectStepProps) {
     setError(null);
     try {
       const wallet = await connectFreighter();
+      try {
+        await signInWithWallet(wallet.publicKey);
+      } catch (err) {
+        await signOut().catch(() => undefined);
+        throw err;
+      }
       setStatus('idle');
       onConnected(wallet.publicKey);
     } catch (err) {

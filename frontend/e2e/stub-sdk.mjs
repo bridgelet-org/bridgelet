@@ -40,6 +40,50 @@ function iso(daysFromNow = 0) {
   return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
 }
 
+function base64url(value) {
+  return Buffer.from(JSON.stringify(value)).toString('base64url');
+}
+
+function makeSenderToken(address) {
+  const now = Math.floor(Date.now() / 1000);
+  return [
+    base64url({ alg: 'HS256', typ: 'JWT' }),
+    base64url({ sub: address, role: 'sender', type: 'api', iat: now, exp: now + 3600 }),
+    'stub-signature',
+  ].join('.');
+}
+
+function readSenderToken(req) {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return null;
+  const token = header.slice('Bearer '.length);
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (
+      typeof payload.sub !== 'string' ||
+      payload.role !== 'sender' ||
+      payload.type !== 'api' ||
+      typeof payload.exp !== 'number' ||
+      payload.exp * 1000 <= Date.now()
+    ) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function requireSender(req, res) {
+  const sender = readSenderToken(req);
+  if (!sender) {
+    json(res, 401, errorBody('UNAUTHORIZED', 'A valid sender token is required.'));
+  }
+  return sender;
+}
+
 function makeAccount(id, amount, asset) {
   return {
     accountId: id,
@@ -202,8 +246,30 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  if (path === '/auth/challenge' && method === 'POST') {
+    const body = await readBody(req);
+    json(res, 201, {
+      challenge: `stub-challenge-${String(body.address || '')}-${Date.now()}`,
+      expiresAt: iso(0.01),
+    });
+    return;
+  }
+  if (path === '/auth/verify' && method === 'POST') {
+    const body = await readBody(req);
+    if (typeof body.address !== 'string' || typeof body.signedChallenge !== 'string') {
+      json(res, 400, errorBody('INVALID_REQUEST', 'Address and signed challenge are required.'));
+      return;
+    }
+    json(res, 201, {
+      token: makeSenderToken(body.address),
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    return;
+  }
+
   // ── Accounts (proxied from the Next server) ────────────────────────────
   if (path === '/accounts' && method === 'POST') {
+    if (!requireSender(req, res)) return;
     const body = await readBody(req);
     const id = `stub-claim-${accounts.size + 1}`;
     const account = makeAccount(id, body.amount || '1.0000000', 'XLM');
@@ -213,6 +279,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (path === '/accounts' && method === 'GET') {
+    if (!requireSender(req, res)) return;
     const limit = Number(url.searchParams.get('limit') || accounts.size);
     const offset = Number(url.searchParams.get('offset') || 0);
     const all = [...accounts.values()];
@@ -220,7 +287,15 @@ const server = createServer(async (req, res) => {
     json(res, 200, { accounts: all.slice(offset, offset + limit), total: all.length });
     return;
   }
+  const claimLinkMatch = /^\/accounts\/([^/]+)\/claim-link$/.exec(path);
+  if (claimLinkMatch && method === 'POST') {
+    if (!requireSender(req, res)) return;
+    const id = decodeURIComponent(claimLinkMatch[1]);
+    json(res, 201, { claimUrl: `${APP_URL}/claim/rotated-${id}` });
+    return;
+  }
   if (path.startsWith('/accounts/')) {
+    if (!requireSender(req, res)) return;
     const id = decodeURIComponent(path.slice('/accounts/'.length));
     const account = accounts.get(id) || makeAccount(id, '1.0000000', 'XLM');
     json(res, 200, account);
