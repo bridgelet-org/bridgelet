@@ -86,12 +86,12 @@ export interface CreateAccountInput {
   expiresIn: number;
   /** Free-form metadata, e.g. recipient name or reference id. */
   metadata?: Record<string, unknown>;
-  /** Optional client-side (Freighter) signed transaction XDR. */
+  /** Optional client-side (Varial) signed transaction XDR. */
   signedTxXdr?: string;
   signerAddress?: string;
   networkPassphrase?: string;
-  /** 'backend' (default) or 'freighter-client'. */
-  signingMode?: 'backend' | 'freighter-client';
+  /** 'backend' (default) or 'varial-client'. */
+  signingMode?: 'backend' | 'varial-client';
 }
 
 export interface AccountResponse {

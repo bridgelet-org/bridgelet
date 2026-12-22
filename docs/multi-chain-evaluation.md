@@ -4,10 +4,10 @@ This document evaluates the necessary changes to support multiple chains (e.g., 
 
 ## 1. Send Flow Changes
 
-Currently, the Send flow (`SendForm`) is tightly coupled to the Stellar network and the Freighter wallet. To support multi-chain operations, the following components must be adapted:
+Currently, the Send flow (`SendForm`) is tightly coupled to the Stellar network and the Varial wallet. To support multi-chain operations, the following components must be adapted:
 
 ### Wallet Integration
-- **Agnostic Wallet Provider:** Replace the hardcoded `connectFreighter` logic with a generalized wallet adapter system (e.g., `wagmi` for EVM, `@solana/wallet-adapter` for Solana).
+- **Agnostic Wallet Provider:** Replace the hardcoded `connectVarial` logic with a generalized wallet adapter system (e.g., `wagmi` for EVM, `@solana/wallet-adapter` for Solana).
 - **Network Switching:** The `ChainSelector` (currently a stub) must become active. When a user selects a chain, the application should prompt the user to switch networks in their connected wallet if they are on the wrong one.
 
 ### Payment Details

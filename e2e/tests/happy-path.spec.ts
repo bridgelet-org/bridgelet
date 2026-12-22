@@ -81,7 +81,7 @@ test.describe('Send → Claim → Sweep (happy path)', () => {
    *
    * NOTE: We intentionally do NOT use the `claimPage` fixture here because
    * combining it with `sendPage` on the same `page` object causes duplicate
-   * `addInitScript` + `installHappyPathMocks` registrations.  The freighter
+   * `addInitScript` + `installHappyPathMocks` registrations.  The varial
    * postMessage mock from `setupPage` persists across navigations and can
    * interfere with the claim page.  Instead we reuse the route handlers
    * already installed by `sendPage` and navigate manually.

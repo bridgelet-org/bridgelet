@@ -8,7 +8,7 @@ Currently, payment intents generate a claim URL that must be emailed or manually
 By utilizing the [Web NFC API](https://developer.mozilla.org/en-US/docs/Web/API/Web_NFC_API), an event organizer can generate a claim link on their Android device and immediately write that URL to a physical NFC card or tag. The recipient can then take the card and tap it on their own device later to claim the funds.
 
 ## How it works
-1. **Send Flow Integration:** Once a payment is authorized via Freighter and the mock backend responds with a `claimUrl`, the `ConfirmStep` UI displays a "Write to NFC Tag" button.
+1. **Send Flow Integration:** Once a payment is authorized via Varial and the mock backend responds with a `claimUrl`, the `ConfirmStep` UI displays a "Write to NFC Tag" button.
 2. **Web NFC Hook:** The `useNfc` React hook detects if `window.NDEFReader` is available (currently limited to Chrome on Android).
 3. **Writing the Tag:** When clicked, the browser prompts the sender to hold an NFC tag to the back of their device. The hook writes an NDEF record of type `url` containing the `claimUrl`.
 
@@ -20,4 +20,4 @@ By utilizing the [Web NFC API](https://developer.mozilla.org/en-US/docs/Web/API/
 
 ## Future Work
 - Implement a physical hardware wallet abstraction where the NFC tap initiates a direct Stellar transaction signature rather than just sharing a URL.
-- Support deep linking directly into the Lobstr or Freighter mobile apps when the tag is tapped.
+- Support deep linking directly into the Lobstr or Varial mobile apps when the tag is tapped.

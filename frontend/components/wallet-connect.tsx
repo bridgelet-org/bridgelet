@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { connectFreighter, type ConnectedWallet } from '@/lib/wallet';
+import { connectVarial, type ConnectedWallet } from '@/lib/wallet';
 
 type WalletConnectProps = {
   onConnected?: (wallet: ConnectedWallet) => void;
@@ -16,7 +16,7 @@ export function WalletConnect({ onConnected }: WalletConnectProps) {
     setStatus('connecting');
     setError(null);
     try {
-      const connected = await connectFreighter();
+      const connected = await connectVarial();
       setWallet(connected);
       setStatus('idle');
       onConnected?.(connected);
@@ -43,19 +43,19 @@ export function WalletConnect({ onConnected }: WalletConnectProps) {
         className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700 disabled:opacity-60"
         type="button"
       >
-        {status === 'connecting' ? 'Connecting…' : 'Connect Freighter Wallet'}
+        {status === 'connecting' ? 'Connecting…' : 'Connect Varial Wallet'}
       </button>
       {status === 'error' && error && <p className="text-sm text-red-600">{error}</p>}
       <p className="text-xs text-slate-500">
-        Auth is wallet-based: signing a transaction with your Freighter key proves you control this
+        Auth is wallet-based: signing a transaction with your Varial key proves you control this
         address. No password or JWT is required.{' '}
         <a
-          href="https://docs.freighter.app"
+          href="https://docs.varialwallet.com"
           target="_blank"
           rel="noopener noreferrer"
           className="underline underline-offset-2 hover:text-slate-800"
         >
-          Install Freighter
+          Install Varial
         </a>
       </p>
     </div>

@@ -226,7 +226,7 @@ Fired when the sender successfully connects their wallet.
 | Property | Type | Value / Description |
 |----------|------|---------------------|
 | `journey` | string | `"sender"` |
-| `wallet_type` | string | Name of the wallet provider (e.g., `"Freighter"`, `"Albedo"`, `"xBull"`) |
+| `wallet_type` | string | Name of the wallet provider (e.g., `"Varial"`, `"Albedo"`, `"xBull"`) |
 
 ---
 

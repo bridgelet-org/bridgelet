@@ -16,7 +16,7 @@ export interface CreateAccountRequest {
   signedTxXdr?: string;
   signerAddress?: string;
   networkPassphrase?: string;
-  signingMode?: 'backend' | 'freighter-client';
+  signingMode?: 'backend' | 'varial-client';
 }
 
 /** Mirrors bridgelet-sdk's AccountStatus enum (src/modules/accounts/enums). */

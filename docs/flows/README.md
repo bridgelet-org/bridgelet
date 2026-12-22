@@ -91,7 +91,7 @@ These flows represent the **MVP scope (Q1 2026)**:
 - Basic ephemeral account creation
 - XLM and USDC support
 - Time-based expiration (1 day to 90 days)
-- Wallet-based authentication (Freighter, WalletConnect)
+- Wallet-based authentication (Varial, WalletConnect)
 - Claim link generation and sharing
 - Sweep execution for claims
 - Sender dashboard for tracking

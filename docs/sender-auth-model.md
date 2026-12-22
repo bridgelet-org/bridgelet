@@ -2,21 +2,21 @@
 
 ## Decision
 
-**Option B: Wallet-based auth via Freighter** is the chosen approach for the `/send` page.
+**Option B: Wallet-based auth via Varial** is the chosen approach for the `/send` page.
 
 ## Options Evaluated
 
 | Option | Description | Verdict |
 |--------|-------------|---------|
 | A: API key in env | Caller includes a static `X-API-Key` header from `.env`. Suits backend org integrations. | ❌ Rejected for browser UI: key would leak in the JS bundle. |
-| B: Wallet-based auth (Freighter) | Sender connects Freighter browser extension. The public key identifies them; transaction signing is the implicit proof of auth. | ✅ **Chosen.** Native to Stellar, non-custodial, already supported by `lib/wallet.ts`. |
+| B: Wallet-based auth (Varial) | Sender connects Varial browser extension. The public key identifies them; transaction signing is the implicit proof of auth. | ✅ **Chosen.** Native to Stellar, non-custodial, already supported by `lib/wallet.ts`. |
 | C: No auth (open send) | `/send` is fully open with no identity check. | ❌ Rejected for MVP: unmitigated spam/abuse risk without rate-limiting. |
 
 ## How It Works
 
-1. The sender connects Freighter on `/send` and sees an explicit **Sign in with Freighter** action.
+1. The sender connects Varial on `/send` and sees an explicit **Sign in with Varial** action.
 2. `POST /api/auth/challenge` asks the SDK for a challenge for the connected Stellar address.
-3. Freighter signs the challenge.
+3. Varial signs the challenge.
 4. `POST /api/auth/verify` exchanges the signed challenge for an SDK-issued sender JWT.
 5. The Next.js verify route stores the JWT in the httpOnly, Secure (in production), SameSite=Lax `bridgelet_session` cookie.
 6. Every `/api/accounts*` route requires that cookie and forwards the user's token to the SDK. It never falls back to a shared server token.
@@ -36,7 +36,7 @@
 
 | File | Change |
 |------|--------|
-| `frontend/components/send-form/steps/connect-step.tsx` | Connect then sign in with Freighter |
+| `frontend/components/send-form/steps/connect-step.tsx` | Connect then sign in with Varial |
 | `frontend/lib/auth-client.ts` | Challenge/sign/verify flow and session-address replacement |
 | `frontend/app/api/auth/challenge/route.ts` | Same-origin challenge proxy |
 | `frontend/app/api/auth/verify/route.ts` | Verify proxy and httpOnly session cookie |
@@ -48,6 +48,6 @@
 
 ## References
 
-- [Freighter browser extension](https://freighter.app)
-- [Freighter JS API docs](https://docs.freighter.app)
+- [Varial browser extension](https://varialwallet.com)
+- [Varial JS API docs](https://docs.varialwallet.com)
 - [`docs/security-model.mdx`](./security-model.mdx)
