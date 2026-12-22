@@ -13,9 +13,21 @@ vi.mock('@/lib/wallet', () => ({
   connectFreighter: () => mockConnectFreighter(),
 }));
 
+const mockSignInWithWallet = vi.fn();
+const mockSignOut = vi.fn();
+vi.mock('@/lib/auth-client', () => ({
+  signInWithWallet: (...args: unknown[]) => mockSignInWithWallet(...args),
+  signOut: (...args: unknown[]) => mockSignOut(...args),
+}));
+
 describe('ConnectStep', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSignInWithWallet.mockResolvedValue({
+      address: 'G' + 'B'.repeat(55),
+      expiresAt: '2026-12-22T00:00:00.000Z',
+    });
+    mockSignOut.mockResolvedValue(undefined);
   });
 
   // ── Pre-connected (publicKey already set) ────────────────────────────────
@@ -60,6 +72,22 @@ describe('ConnectStep', () => {
     await user.click(screen.getByRole('button', { name: /connect freighter wallet/i }));
 
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith(publicKey));
+    expect(mockSignInWithWallet).toHaveBeenCalledWith(publicKey);
+  });
+
+  it('does not continue and drops the session when sign-in fails', async () => {
+    const publicKey = 'G' + 'D'.repeat(55);
+    mockConnectFreighter.mockResolvedValue({ publicKey });
+    mockSignInWithWallet.mockRejectedValue(new Error('The wallet changed while signing in.'));
+    const onConnected = vi.fn();
+    const user = userEvent.setup();
+
+    render(<ConnectStep publicKey="" onConnected={onConnected} />);
+    await user.click(screen.getByRole('button', { name: /connect freighter wallet/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/wallet changed/i);
+    expect(onConnected).not.toHaveBeenCalled();
+    expect(mockSignOut).toHaveBeenCalled();
   });
 
   it('shows "Connecting…" while the wallet request is in flight', async () => {

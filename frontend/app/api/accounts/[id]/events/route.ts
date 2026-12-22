@@ -9,6 +9,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const requestId = getRequestId(req);
 
   return forwardAccountsRequest(
+    req,
     `/accounts/${encodeURIComponent(id)}/events`,
     { method: 'GET' },
     requestId,

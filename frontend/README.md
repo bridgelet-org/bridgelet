@@ -33,9 +33,9 @@ Reference Next.js UI for initiating and claiming crypto payments.
 
 ## Deploying
 
-The frontend needs four settings to line up. The most common failures are the
-wrong SDK port, a token that does not match the SDK's `JWT_SECRET`, and a CORS
-origin that does not include the frontend.
+The frontend needs its SDK URL, the SDK's auth/JWT configuration, and a CORS
+origin that includes the frontend. The most common failures are the wrong SDK
+port and a CORS origin that does not include the frontend.
 
 ### Required environment variables
 
@@ -43,21 +43,21 @@ origin that does not include the frontend.
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_APP_URL` | browser | Public URL of this frontend (for example `https://bridgelet.vercel.app`); used to build and validate share/claim links | The SDK's `CLAIM_BASE_URL` |
 | `NEXT_PUBLIC_API_BASE_URL` | browser | Public SDK URL the browser calls for `/claims/*` | SDK host/port, with CORS allowing this origin |
-| `BRIDGELET_SDK_URL` | server-only | SDK URL used by server Route Handlers (account create/lookup) | SDK host/port (may be internal) |
-| `BRIDGELET_SDK_TOKEN` | server-only | `Authorization: Bearer` JWT for the SDK | Signed with the SDK's `JWT_SECRET` |
+| `BRIDGELET_SDK_URL` | server-only | SDK URL used by server Route Handlers (auth challenge/verify and account create/lookup) | SDK host/port (may be internal) |
 | `RESEND_API_KEY` | server-only | Sends the claim-link email | A Resend account key |
 | `EMAIL_FROM` | server-only | Verified `from` address for that email | A domain verified in Resend |
 
 - **Browser vs server.** Anything prefixed `NEXT_PUBLIC_` is inlined into the
-  browser bundle and must never hold a secret. `BRIDGELET_SDK_URL` and
-  `BRIDGELET_SDK_TOKEN` are read only inside `app/api/**/route.ts` and never
-  reach the client.
+  browser bundle and must never hold a secret. `BRIDGELET_SDK_URL` is read only
+  inside `app/api/**/route.ts` and never reaches the client.
 - **SDK port.** The SDK listens on the port set in *its own* `.env` (3001 in our
   setup), which is different from this frontend's 3000. Point both
   `NEXT_PUBLIC_API_BASE_URL` and `BRIDGELET_SDK_URL` at the SDK, not the app.
-- **Minting the token.** Generate a JWT signed with the SDK's `JWT_SECRET` using
-  the SDK's tooling, and paste it as one unbroken line. A malformed or
-  mismatched token surfaces as a 401 from `/api/accounts`.
+- **Sender sessions.** Connecting Freighter signs a challenge from
+  `POST /api/auth/challenge`; `POST /api/auth/verify` exchanges it for an
+  SDK-issued sender JWT stored in an httpOnly `bridgelet_session` cookie.
+  Every `/api/accounts*` route handler requires that cookie and forwards the
+  user's token, returning `401` before calling the SDK when it is absent.
 - **Claim links.** Set the SDK's `CLAIM_BASE_URL` to the public frontend URL
   (`NEXT_PUBLIC_APP_URL`) so the link a recipient receives points at this app.
 - **Build-time URL.** `NEXT_PUBLIC_APP_URL` is inlined into the browser bundle
@@ -84,8 +84,8 @@ npm run check-env
 ```
 
 This exits non-zero with a readable list when `BRIDGELET_SDK_URL`,
-`BRIDGELET_SDK_TOKEN`, `RESEND_API_KEY`, or `EMAIL_FROM` are missing, instead of
-failing on the first request.
+`RESEND_API_KEY`, or `EMAIL_FROM` are missing, instead of failing on the first
+request.
 
 ## Routes
 
@@ -132,7 +132,7 @@ const account: EphemeralAccount = await createEphemeralAccount({
 });
 ```
 
-- **Auth**: the wrapper never sends credentials from the browser. Requests go to this app's own `app/api/accounts/route.ts`, which attaches the `Authorization: Bearer` SDK token server-side (`BRIDGELET_SDK_TOKEN`).
+- **Auth**: the wrapper never sends credentials from the browser. Requests go to this app's own `app/api/accounts/*` route handlers, which require the httpOnly `bridgelet_session` cookie and forward that user's SDK token as `Authorization: Bearer`. Missing or expired sessions return `401` before any SDK call.
 - **Errors**: non-2xx responses are parsed into typed errors: `RateLimitError` on 429 (exposes `retryAfter`) and `BridgeletApiError` otherwise (exposes `statusCode` and the backend error code). `lib/account-errors.ts` maps these to user-facing messages.
 - **Retries**: transient network failures and 5xx responses are retried with exponential backoff by the underlying `BridgeletClient` (`lib/create-bridgelet-client.ts`).
 
@@ -178,6 +178,12 @@ that is expected to 404 before falling back to backend signing.
   SDK, a browser extension, or any secret. Optionally, a full manual testnet
   smoke test can be run against a real SDK instance: see
   [`../TESTING.md`](../TESTING.md).
+
+  Run only the #1285 authorization regression cases with:
+
+  ```bash
+  npm run test:e2e -- authorization.spec.ts
+  ```
 
 - Production build:
 

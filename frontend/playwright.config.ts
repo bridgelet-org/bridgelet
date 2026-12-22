@@ -66,9 +66,6 @@ export default defineConfig({
         // Point the app at the stub so the real Next proxy + claim flow hit
         // deterministic responses instead of a live SDK / Horizon / testnet.
         BRIDGELET_SDK_URL: STUB_URL,
-        // The accounts proxy refuses to run without a token; the stub ignores
-        // the Authorization header, so any value satisfies the proxy config check.
-        BRIDGELET_SDK_TOKEN: 'stub-token',
         NEXT_PUBLIC_API_BASE_URL: STUB_URL,
         NEXT_PUBLIC_HORIZON_URL: `${STUB_URL}/horizon`,
         NEXT_PUBLIC_APP_URL: APP_URL,

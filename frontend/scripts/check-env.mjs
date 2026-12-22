@@ -7,7 +7,7 @@
 
 import { fileURLToPath } from 'node:url';
 
-const REQUIRED = ['BRIDGELET_SDK_URL', 'BRIDGELET_SDK_TOKEN'];
+const REQUIRED = ['BRIDGELET_SDK_URL'];
 const EMAIL_RELATED = ['RESEND_API_KEY', 'EMAIL_FROM'];
 
 /** All variables validated before the app is allowed to run. */

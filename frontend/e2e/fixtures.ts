@@ -20,6 +20,21 @@ export const WALLET_PK = 'GCQCSGSQLB4TPCPVP6QKIVBAW5RQWYESS2WQI3KET2U4XKFACRJRQE
 /** A valid strkey destination for a claim sweep. */
 export const CLAIM_DESTINATION = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 
+/** Legacy storage key removed by issue #1350. */
+export const LEGACY_CLAIM_LINKS_KEY = 'bridgelet_claim_links';
+
+/**
+ * Establish a real signed-in session cookie through the app's own verify route.
+ * The stub SDK accepts any non-empty signedChallenge and returns a JWT-shaped
+ * sender token, so this exercises the cookie/session code without Freighter.
+ */
+export async function signInViaApi(page: Page, publicKey = WALLET_PK): Promise<void> {
+  const response = await page.request.post('/api/auth/verify', {
+    data: { address: publicKey, signedChallenge: 'stub-signed-challenge' },
+  });
+  expect(response.ok()).toBeTruthy();
+}
+
 /** Hide the Next.js dev overlay so it never intercepts clicks in dev mode. */
 async function hideNextDevPortal(page: Page): Promise<void> {
   await page.addInitScript(() => {

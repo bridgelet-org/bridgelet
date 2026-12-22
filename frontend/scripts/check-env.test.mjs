@@ -8,8 +8,8 @@ describe('check-env (#762)', () => {
 
   it('treats blank and whitespace-only values as missing', () => {
     const env = Object.fromEntries(REQUIRED_ENV_VARS.map((key) => [key, 'value']));
-    env.BRIDGELET_SDK_TOKEN = '   ';
-    expect(validateEnv(env)).toEqual(['BRIDGELET_SDK_TOKEN']);
+    env.RESEND_API_KEY = '   ';
+    expect(validateEnv(env)).toEqual(['RESEND_API_KEY']);
   });
 
   it('passes when every required variable is set', () => {
