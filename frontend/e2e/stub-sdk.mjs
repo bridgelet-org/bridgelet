@@ -3,7 +3,7 @@
  *
  * Serves the exact HTTP surface the Next.js app depends on, with fixed
  * responses so the suite is deterministic and needs no testnet, no bridgelet-sdk
- * instance, and no real Freighter:
+ * instance, and no real Varial:
  *
  *   SDK (proxied from the Next server via BRIDGELET_SDK_URL)
  *     POST /accounts        → account-creation response (with a claim URL)

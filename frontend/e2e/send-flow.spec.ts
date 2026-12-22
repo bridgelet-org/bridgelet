@@ -1,7 +1,7 @@
 /**
  * Issue #767: send form → claim link (case 1 of the five).
  *
- * Runs the full multi-step send form against the stub SDK + stubbed Freighter
+ * Runs the full multi-step send form against the stub SDK + stubbed Varial
  * and asserts the claim link is shown and the page has no horizontal overflow.
  */
 
@@ -34,7 +34,7 @@ test.describe('Send flow (stub SDK)', () => {
 
     await sendPage.submitFullFlow();
 
-    // Issue #766: the Freighter sender-signing experiment is off by default, so
+    // Issue #766: the Varial sender-signing experiment is off by default, so
     // a default send must not hit /api/accounts/prepare.
     expect(prepareRequests).toHaveLength(0);
   });

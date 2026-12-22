@@ -4,8 +4,8 @@
  * Everything the send/claim flow needs is stubbed here and in
  * `stub-sdk.mjs`:
  *   - the Next app points at the stub SDK + Horizon via env (playwright.config).
- *   - Freighter is replaced by a `window.postMessage` responder that answers
- *     the library's `FREIGHTER_EXTERNAL_MSG_REQUEST` messages.
+ *   - Varial is replaced by a `window.postMessage` responder that answers
+ *     the library's extension request messages.
  *
  * No testnet, no real extension, no live SDK.
  */
@@ -35,7 +35,7 @@ export const LEGACY_CLAIM_LINKS_KEY = 'bridgelet_claim_links';
 /**
  * Establish a real signed-in session cookie through the app's own verify route.
  * The stub SDK accepts any non-empty signedChallenge and returns a JWT-shaped
- * sender token, so this exercises the cookie/session code without Freighter.
+ * sender token, so this exercises the cookie/session code without Varial.
  */
 export async function signInViaApi(page: Page, publicKey = WALLET_PK): Promise<void> {
   const response = await page.request.post('/api/auth/verify', {
@@ -64,7 +64,7 @@ async function hideNextDevPortal(page: Page): Promise<void> {
  * Runs before navigation:
  *   1. Unregisters any service workers (keeps MSW from grabbing requests).
  *   2. Seeds a connected wallet in localStorage.
- *   3. Replaces `window.postMessage` with a Freighter responder.
+ *   3. Replaces `window.postMessage` with a Varial responder.
  */
 async function setupPage(page: Page, publicKey = WALLET_PK): Promise<void> {
   await hideNextDevPortal(page);
@@ -75,7 +75,7 @@ async function setupPage(page: Page, publicKey = WALLET_PK): Promise<void> {
         .then((regs) => regs.forEach((reg) => reg.unregister()));
     }
 
-    localStorage.setItem('bridgelet_wallet', JSON.stringify({ publicKey: key, type: 'freighter' }));
+    localStorage.setItem('bridgelet_wallet', JSON.stringify({ publicKey: key, type: 'varial' }));
 
     const origPostMessage = window.postMessage.bind(window);
     window.postMessage = function (data: unknown, ...args: unknown[]) {
@@ -85,14 +85,15 @@ async function setupPage(page: Page, publicKey = WALLET_PK): Promise<void> {
         transactionXdr?: string;
         messageId?: string;
       };
-      if (msg && msg.source === 'FREIGHTER_EXTERNAL_MSG_REQUEST') {
+      const requestSource = msg?.source;
+      if (typeof requestSource === 'string' && requestSource.endsWith('_EXTERNAL_MSG_REQUEST')) {
         const respond = (extra: Record<string, unknown>) => {
           setTimeout(() => {
             window.dispatchEvent(
               new MessageEvent('message', {
                 source: window,
                 data: {
-                  source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE',
+                  source: requestSource.replace(/_REQUEST$/, '_RESPONSE'),
                   messagedId: msg.messageId,
                   publicKey: key,
                   address: key,
@@ -139,8 +140,8 @@ export class SendFlowPage {
   }
 
   async connectWallet(): Promise<void> {
-    await press(this.page, this.page.getByRole('button', { name: /connect freighter wallet/i }));
-    await press(this.page, this.page.getByRole('button', { name: /sign in with freighter/i }));
+    await press(this.page, this.page.getByRole('button', { name: /connect varial wallet/i }));
+    await press(this.page, this.page.getByRole('button', { name: /sign in with varial/i }));
     await expect(this.page.getByRole('heading', { name: /step 2 of 4: set expiry/i })).toBeVisible({
       timeout: 15_000,
     });

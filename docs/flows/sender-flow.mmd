@@ -20,7 +20,7 @@ flowchart TD
     %% Wallet Connection
     CHECK_WALLET -->|No| WALLET_MODAL[Show Wallet Selection Modal]
     WALLET_MODAL --> WALLET_TYPE{Select Wallet}
-    WALLET_TYPE -->|Freighter| CONNECT_F[Connect Freighter]
+    WALLET_TYPE -->|Varial| CONNECT_F[Connect Varial]
     WALLET_TYPE -->|Mobile| CONNECT_WC[Connect WalletConnect]
     WALLET_TYPE -->|Albedo| CONNECT_A[Connect Albedo]
     

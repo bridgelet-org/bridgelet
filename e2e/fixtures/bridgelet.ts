@@ -66,7 +66,7 @@ export async function hideNextDevPortal(page: Page): Promise<void> {
  *  1. Unregister any existing service workers (disables MSW).
  *  2. Seed localStorage with a connected wallet.
  *  3. Reset the dev toolbar mock scenario to 'happy'.
- *  4. Mock window.freighter so the Connect Wallet button succeeds.
+ *  4. Mock window.varial so the Connect Wallet button succeeds.
  *  5. Hide the Next.js dev portal (see `hideNextDevPortal`).
  */
 async function setupPage(page: Page, publicKey = MOCK_PUBLIC_KEY): Promise<void> {
@@ -83,27 +83,28 @@ async function setupPage(page: Page, publicKey = MOCK_PUBLIC_KEY): Promise<void>
     }
 
     // 2. Seed the wallet in localStorage so the send form can use it.
-    localStorage.setItem('bridgelet_wallet', JSON.stringify({ publicKey: key, type: 'freighter' }));
+    localStorage.setItem('bridgelet_wallet', JSON.stringify({ publicKey: key, type: 'varial' }));
 
     // 3. Reset the dev toolbar scenario to 'happy'.
     sessionStorage.setItem('bridgelet_mock_scenario', 'happy');
 
-    // 4. Mock the freighter chrome-extension messaging so connectFreighter()
+    // 4. Mock the Varial chrome-extension messaging so connectVarial()
     //    succeeds without a real extension installed.
-    //    The freighter-api library uses window.postMessage + window.addEventListener
+    //    The Varial SDK uses window.postMessage + window.addEventListener
     //    to communicate with the extension content script.
     //    We intercept by overriding postMessage to immediately dispatch the
-    //    expected FREIGHTER_EXTERNAL_MSG_RESPONSE back.
+    //    corresponding extension response back.
     const origPostMessage = window.postMessage.bind(window);
     window.postMessage = function (data: unknown, ...args: unknown[]) {
       const msg = data as Record<string, unknown>;
-      if (msg && msg['source'] === 'FREIGHTER_EXTERNAL_MSG_REQUEST') {
+      const requestSource = msg?.['source'];
+      if (typeof requestSource === 'string' && requestSource.endsWith('_EXTERNAL_MSG_REQUEST')) {
         // Immediately synthesize the extension response.
         setTimeout(() => {
           window.dispatchEvent(new MessageEvent('message', {
             source: window,
             data: {
-              source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE',
+              source: requestSource.replace(/_REQUEST$/, '_RESPONSE'),
               messagedId: msg['messageId'],
               isConnected: true,
               publicKey: key,
@@ -120,7 +121,7 @@ async function setupPage(page: Page, publicKey = MOCK_PUBLIC_KEY): Promise<void>
 
 /**
  * Lightweight setup for claim-page-only tests: unregisters MSW and resets
- * the mock scenario, but does not seed a wallet or mock freighter.
+ * the mock scenario, but does not seed a wallet or mock varial.
  */
 async function setupClaimPage(page: Page): Promise<void> {
   await hideNextDevPortal(page);
@@ -239,7 +240,7 @@ export class SendFlowPage {
 
   /**
    * Advance past the Connect Wallet step.
-   * The freighter extension messaging is mocked via `setupPage()` so the
+   * The varial extension messaging is mocked via `setupPage()` so the
    * button click resolves immediately with the seeded public key.
    */
   async connectWallet(): Promise<void> {
@@ -247,7 +248,7 @@ export class SendFlowPage {
     const alreadyAtDetails = await this.page.locator('h2').filter({ hasText: /step 2 of 4/i }).isVisible().catch(() => false);
     if (alreadyAtDetails) return;
 
-    await press(this.page, this.page.getByRole('button', { name: /connect freighter wallet/i }));
+    await press(this.page, this.page.getByRole('button', { name: /connect varial wallet/i }));
     await expect(
       this.page.locator('h2').filter({ hasText: /step 2 of 4: set expiry/i }),
     ).toBeVisible({ timeout: 15_000 });

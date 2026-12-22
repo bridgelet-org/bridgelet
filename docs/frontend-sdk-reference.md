@@ -97,7 +97,7 @@ interface CreateAccountRequest {
   signedTxXdr?: string;
   signerAddress?: string;
   networkPassphrase?: string;
-  signingMode?: 'backend' | 'freighter-client';
+  signingMode?: 'backend' | 'varial-client';
 }
 ```
 

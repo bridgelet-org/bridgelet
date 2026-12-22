@@ -435,8 +435,8 @@ import { Keypair } from '@stellar/stellar-sdk';
 
 const signature = await walletProvider.signMessage(challenge);
 
-// Or if using Freighter
-const signature = await window.freighter.signAuthEntry(
+// Or if using Varial
+const signature = await window.varial.signAuthEntry(
   challenge,
   { networkPassphrase: NETWORK_PASSPHRASE }
 );
@@ -581,34 +581,34 @@ function logout() {
 
 | Wallet | Platform | Priority | Integration Method |
 |--------|----------|----------|--------------------|
-| Freighter | Desktop (Chrome/Firefox) | High | Browser extension API |
+| Varial | Desktop (Chrome/Firefox) | High | Browser extension API |
 | LOBSTR | Mobile (iOS/Android) | High | WalletConnect v2 |
 | Albedo | Desktop (all browsers) | Medium | Albedo SDK |
 
-### Freighter Integration (Desktop)
+### Varial Integration (Desktop)
 
 **Installation Check:**
 
 ```typescript
-function isFreighterInstalled(): boolean {
-  return typeof window.freighter !== 'undefined';
+function isVarialInstalled(): boolean {
+  return typeof window.varial !== 'undefined';
 }
 
-function promptFreighterInstall() {
-  window.open('https://freighter.app/', '_blank');
+function promptVarialInstall() {
+  window.open('https://varialwallet.com/', '_blank');
 }
 ```
 
 **Connect Wallet:**
 
 ```typescript
-async function connectFreighter(): Promise<string> {
-  if (!isFreighterInstalled()) {
-    throw new Error('FREIGHTER_NOT_INSTALLED');
+async function connectVarial(): Promise<string> {
+  if (!isVarialInstalled()) {
+    throw new Error('VARIAL_NOT_INSTALLED');
   }
 
   try {
-    const publicKey = await window.freighter.getPublicKey();
+    const publicKey = await window.varial.getPublicKey();
     return publicKey;
   } catch (error) {
     if (error.code === 1) {
@@ -623,7 +623,7 @@ async function connectFreighter(): Promise<string> {
 
 ```typescript
 async function signTransaction(xdr: string): Promise<string> {
-  const { signedTxXdr } = await window.freighter.signTransaction(xdr, {
+  const { signedTxXdr } = await window.varial.signTransaction(xdr, {
     networkPassphrase: NETWORK_PASSPHRASE
   });
 
@@ -677,7 +677,7 @@ async function signWithWalletConnect(xdr: string): Promise<string> {
 
 ```typescript
 interface WalletProvider {
-  id: 'freighter' | 'walletconnect' | 'albedo';
+  id: 'varial' | 'walletconnect' | 'albedo';
   name: string;
   icon: string;
   available: boolean;
@@ -689,16 +689,16 @@ interface WalletProvider {
 function detectAvailableWallets(): WalletProvider[] {
   const wallets: WalletProvider[] = [];
 
-  // Check Freighter
-  if (typeof window.freighter !== 'undefined') {
+  // Check Varial
+  if (typeof window.varial !== 'undefined') {
     wallets.push({
-      id: 'freighter',
-      name: 'Freighter',
-      icon: '/wallets/freighter.svg',
+      id: 'varial',
+      name: 'Varial',
+      icon: '/wallets/varial.svg',
       available: true,
-      connect: connectFreighter,
-      disconnect: disconnectFreighter,
-      signTransaction: signWithFreighter
+      connect: connectVarial,
+      disconnect: disconnectVarial,
+      signTransaction: signWithVarial
     });
   }
 
@@ -770,7 +770,7 @@ function validateStellarAddress(address: string): boolean {
 ```typescript
 const WALLET_CREATION_LINKS = {
   mobile: 'https://lobstr.co/',
-  desktop: 'https://freighter.app/'
+  desktop: 'https://varialwallet.com/'
 };
 
 function redirectToWalletCreation() {
@@ -793,7 +793,7 @@ enum WalletError {
 
 function handleWalletError(error: WalletError): string {
   const messages = {
-    [WalletError.NOT_INSTALLED]: 'Wallet not installed. Please install Freighter or use a mobile wallet.',
+    [WalletError.NOT_INSTALLED]: 'Wallet not installed. Please install Varial or use a mobile wallet.',
     [WalletError.USER_REJECTED]: 'Connection cancelled. Please try again.',
     [WalletError.NETWORK_MISMATCH]: 'Wallet is on wrong network. Please switch to Testnet.',
     [WalletError.TRANSACTION_REJECTED]: 'Transaction declined in wallet.',
@@ -1704,7 +1704,7 @@ interface AppState {
   wallet: {
     connected: boolean;
     address: string | null;
-    provider: 'freighter' | 'walletconnect' | null;
+    provider: 'varial' | 'walletconnect' | null;
   };
   auth: {
     token: string | null;
@@ -2306,7 +2306,7 @@ describe('Accessibility', () => {
   - [ ] Safari (macOS/iOS)
   - [ ] Chrome (Android)
 - [ ] Wallet integration tested:
-  - [ ] Freighter
+  - [ ] Varial
   - [ ] LOBSTR (mobile)
 - [ ] Error scenarios tested
 - [ ] Performance benchmarks met
@@ -2335,7 +2335,7 @@ For Frontend Developers Starting Development:
 - [ ] Test with backend team
 
 **4. Wallet Integration**
-- [ ] Install Freighter for testing
+- [ ] Install Varial for testing
 - [ ] Test wallet connection flow
 - [ ] Implement transaction signing
 

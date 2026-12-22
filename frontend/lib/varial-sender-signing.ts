@@ -5,17 +5,17 @@ import {
 } from '@/lib/create-bridgelet-client';
 import type { CreateAccountRequest } from '@/lib/bridgelet';
 import {
-  isFreighterTransactionSigningAvailable,
-  signFreighterTransaction,
-  type SignedFreighterTransaction,
+  isVarialTransactionSigningAvailable,
+  signVarialTransaction,
+  type SignedVarialTransaction,
 } from '@/lib/wallet';
 
-export type FreighterSigningMode = 'freighter-client' | 'backend';
+export type VarialSigningMode = 'varial-client' | 'backend';
 
-export type FreighterSenderSigningResult =
+export type VarialSenderSigningResult =
   | {
-      mode: 'freighter-client';
-      signed: SignedFreighterTransaction;
+      mode: 'varial-client';
+      signed: SignedVarialTransaction;
       prepared: PreparedAccountTransaction;
     }
   | {
@@ -23,26 +23,26 @@ export type FreighterSenderSigningResult =
       reason: string;
     };
 
-export class FreighterSenderSigningError extends Error {
+export class VarialSenderSigningError extends Error {
   readonly code: 'USER_REJECTED' | 'SIGNER_MISMATCH' | 'SIGNING_FAILED';
 
-  constructor(code: FreighterSenderSigningError['code'], message: string) {
+  constructor(code: VarialSenderSigningError['code'], message: string) {
     super(message);
-    this.name = 'FreighterSenderSigningError';
+    this.name = 'VarialSenderSigningError';
     this.code = code;
   }
 }
 
 /**
- * Feature flag for the Freighter sender-signing experiment (default: disabled).
+ * Feature flag for the Varial sender-signing experiment (default: disabled).
  *
  * The SDK does not implement `POST /accounts/prepare` yet, so when this is on
  * the send flow issues a request that is expected to 404 before falling back.
  * Leaving it off keeps the default send path free of that dead request; opt in
  * explicitly (truthy value) only when the SDK side exists.
  */
-export function isFreighterSenderSigningEnabled(): boolean {
-  const raw = process.env['NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING'];
+export function isVarialSenderSigningEnabled(): boolean {
+  const raw = process.env['NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING'];
   if (raw == null || raw.trim() === '') return false;
   return ['1', 'true', 'on', 'yes'].includes(raw.trim().toLowerCase());
 }
@@ -54,7 +54,7 @@ export function isPrepareUnavailableError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   return (
     err.message.includes('Missing unsigned transaction XDR') ||
-    err.message.includes('Freighter transaction signing is not available')
+    err.message.includes('Varial transaction signing is not available')
   );
 }
 
@@ -71,20 +71,20 @@ export function isUserRejectedSigningError(err: unknown): boolean {
 }
 
 /**
- * Attempt experimental Freighter client-side signing for account creation.
+ * Attempt experimental Varial client-side signing for account creation.
  * Returns backend mode (with reason) when prepare/signing is unavailable.
- * Throws FreighterSenderSigningError when the user rejects or signer mismatches.
+ * Throws VarialSenderSigningError when the user rejects or signer mismatches.
  */
-export async function tryFreighterSenderSigning(
+export async function tryVarialSenderSigning(
   client: Pick<BridgeletClient, 'prepareAccountTransaction'>,
   payload: CreateAccountRequest,
-): Promise<FreighterSenderSigningResult> {
-  if (!isFreighterSenderSigningEnabled()) {
+): Promise<VarialSenderSigningResult> {
+  if (!isVarialSenderSigningEnabled()) {
     return { mode: 'backend', reason: 'feature-flag-disabled' };
   }
 
-  if (!isFreighterTransactionSigningAvailable()) {
-    return { mode: 'backend', reason: 'freighter-signing-unavailable' };
+  if (!isVarialTransactionSigningAvailable()) {
+    return { mode: 'backend', reason: 'varial-signing-unavailable' };
   }
 
   let prepared: PreparedAccountTransaction;
@@ -101,44 +101,44 @@ export async function tryFreighterSenderSigning(
     return { mode: 'backend', reason: 'missing-unsigned-xdr' };
   }
 
-  let signed: SignedFreighterTransaction;
+  let signed: SignedVarialTransaction;
   try {
-    signed = await signFreighterTransaction(prepared.unsignedTxXdr);
+    signed = await signVarialTransaction(prepared.unsignedTxXdr);
   } catch (err) {
     if (isUserRejectedSigningError(err)) {
-      throw new FreighterSenderSigningError(
+      throw new VarialSenderSigningError(
         'USER_REJECTED',
-        'Freighter signing was cancelled. Confirm again when you are ready to approve the transaction.',
+        'Varial signing was cancelled. Confirm again when you are ready to approve the transaction.',
       );
     }
     if (isPrepareUnavailableError(err)) {
-      return { mode: 'backend', reason: 'freighter-signing-unavailable' };
+      return { mode: 'backend', reason: 'varial-signing-unavailable' };
     }
-    throw new FreighterSenderSigningError(
+    throw new VarialSenderSigningError(
       'SIGNING_FAILED',
-      err instanceof Error ? err.message : 'Freighter signing failed.',
+      err instanceof Error ? err.message : 'Varial signing failed.',
     );
   }
 
   if (signed.signerAddress !== payload.fundingSource) {
-    throw new FreighterSenderSigningError(
+    throw new VarialSenderSigningError(
       'SIGNER_MISMATCH',
-      'Connected Freighter account does not match the funding wallet for this payment.',
+      'Connected Varial account does not match the funding wallet for this payment.',
     );
   }
 
-  return { mode: 'freighter-client', signed, prepared };
+  return { mode: 'varial-client', signed, prepared };
 }
 
-export function toCreateAccountRequestWithFreighterSignature(
+export function toCreateAccountRequestWithVarialSignature(
   payload: CreateAccountRequest,
-  signed: SignedFreighterTransaction,
+  signed: SignedVarialTransaction,
 ): CreateAccountRequest {
   return {
     ...payload,
     signedTxXdr: signed.signedTxXdr,
     signerAddress: signed.signerAddress,
     networkPassphrase: signed.networkPassphrase,
-    signingMode: 'freighter-client',
+    signingMode: 'varial-client',
   };
 }

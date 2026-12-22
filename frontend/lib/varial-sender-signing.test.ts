@@ -1,22 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BridgeletApiError } from '@/lib/create-bridgelet-client';
 import {
-  FreighterSenderSigningError,
-  isFreighterSenderSigningEnabled,
+  VarialSenderSigningError,
+  isVarialSenderSigningEnabled,
   isPrepareUnavailableError,
   isUserRejectedSigningError,
-  toCreateAccountRequestWithFreighterSignature,
-  tryFreighterSenderSigning,
-} from '@/lib/freighter-sender-signing';
+  toCreateAccountRequestWithVarialSignature,
+  tryVarialSenderSigning,
+} from '@/lib/varial-sender-signing';
 
 vi.mock('@/lib/wallet', () => ({
-  isFreighterTransactionSigningAvailable: vi.fn(),
-  signFreighterTransaction: vi.fn(),
+  isVarialTransactionSigningAvailable: vi.fn(),
+  signVarialTransaction: vi.fn(),
 }));
 
 import {
-  isFreighterTransactionSigningAvailable,
-  signFreighterTransaction,
+  isVarialTransactionSigningAvailable,
+  signVarialTransaction,
 } from '@/lib/wallet';
 
 const PAYLOAD = {
@@ -26,36 +26,36 @@ const PAYLOAD = {
   expiresIn: 86400,
 };
 
-describe('freighter-sender-signing', () => {
+describe('varial-sender-signing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // These tests exercise the experiment when it is enabled; the flag-specific
     // tests below flip it off. See issue #766 (default is now disabled).
-    process.env.NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING = 'true';
-    vi.mocked(isFreighterTransactionSigningAvailable).mockReturnValue(true);
+    process.env.NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING = 'true';
+    vi.mocked(isVarialTransactionSigningAvailable).mockReturnValue(true);
   });
 
   it('defaults the experiment feature flag to disabled (no prepare request on the default path)', () => {
-    delete process.env.NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING;
-    expect(isFreighterSenderSigningEnabled()).toBe(false);
+    delete process.env.NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING;
+    expect(isVarialSenderSigningEnabled()).toBe(false);
   });
 
   it('enables the experiment when the feature flag is truthy', () => {
-    process.env.NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING = 'true';
-    expect(isFreighterSenderSigningEnabled()).toBe(true);
-    process.env.NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING = '1';
-    expect(isFreighterSenderSigningEnabled()).toBe(true);
+    process.env.NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING = 'true';
+    expect(isVarialSenderSigningEnabled()).toBe(true);
+    process.env.NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING = '1';
+    expect(isVarialSenderSigningEnabled()).toBe(true);
   });
 
   it('disables the experiment when the feature flag is off', () => {
-    process.env.NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING = 'false';
-    expect(isFreighterSenderSigningEnabled()).toBe(false);
+    process.env.NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING = 'false';
+    expect(isVarialSenderSigningEnabled()).toBe(false);
   });
 
   it('never calls prepare when the feature flag is disabled', async () => {
-    delete process.env.NEXT_PUBLIC_ENABLE_FREIGHTER_SENDER_SIGNING;
+    delete process.env.NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING;
     const client = { prepareAccountTransaction: vi.fn() };
-    await expect(tryFreighterSenderSigning(client, PAYLOAD)).resolves.toEqual({
+    await expect(tryVarialSenderSigning(client, PAYLOAD)).resolves.toEqual({
       mode: 'backend',
       reason: 'feature-flag-disabled',
     });
@@ -68,29 +68,29 @@ describe('freighter-sender-signing', () => {
     expect(isPrepareUnavailableError(new BridgeletApiError({}, 500))).toBe(false);
   });
 
-  it('detects Freighter user rejection messages', () => {
+  it('detects Varial user rejection messages', () => {
     expect(isUserRejectedSigningError(new Error('User rejected the request'))).toBe(true);
     expect(isUserRejectedSigningError(new Error('network failed'))).toBe(false);
   });
 
-  it('returns freighter-client mode when prepare and sign succeed', async () => {
+  it('returns varial-client mode when prepare and sign succeed', async () => {
     const client = {
       prepareAccountTransaction: vi.fn().mockResolvedValue({ unsignedTxXdr: 'AAAA_UNSIGNED' }),
     };
-    vi.mocked(signFreighterTransaction).mockResolvedValue({
+    vi.mocked(signVarialTransaction).mockResolvedValue({
       signedTxXdr: 'AAAA_SIGNED',
       signerAddress: PAYLOAD.fundingSource,
       networkPassphrase: 'Test SDF Network ; September 2015',
     });
 
-    const result = await tryFreighterSenderSigning(client, PAYLOAD);
+    const result = await tryVarialSenderSigning(client, PAYLOAD);
 
-    expect(result.mode).toBe('freighter-client');
-    if (result.mode === 'freighter-client') {
+    expect(result.mode).toBe('varial-client');
+    if (result.mode === 'varial-client') {
       expect(result.signed.signedTxXdr).toBe('AAAA_SIGNED');
       expect(
-        toCreateAccountRequestWithFreighterSignature(PAYLOAD, result.signed).signingMode,
-      ).toBe('freighter-client');
+        toCreateAccountRequestWithVarialSignature(PAYLOAD, result.signed).signingMode,
+      ).toBe('varial-client');
     }
   });
 
@@ -101,21 +101,21 @@ describe('freighter-sender-signing', () => {
         .mockRejectedValue(new BridgeletApiError({ message: 'not found' }, 404)),
     };
 
-    await expect(tryFreighterSenderSigning(client, PAYLOAD)).resolves.toEqual({
+    await expect(tryVarialSenderSigning(client, PAYLOAD)).resolves.toEqual({
       mode: 'backend',
       reason: 'prepare-unavailable',
     });
   });
 
-  it('falls back to backend when Freighter signing API is unavailable', async () => {
-    vi.mocked(isFreighterTransactionSigningAvailable).mockReturnValue(false);
+  it('falls back to backend when Varial signing API is unavailable', async () => {
+    vi.mocked(isVarialTransactionSigningAvailable).mockReturnValue(false);
     const client = {
       prepareAccountTransaction: vi.fn(),
     };
 
-    await expect(tryFreighterSenderSigning(client, PAYLOAD)).resolves.toEqual({
+    await expect(tryVarialSenderSigning(client, PAYLOAD)).resolves.toEqual({
       mode: 'backend',
-      reason: 'freighter-signing-unavailable',
+      reason: 'varial-signing-unavailable',
     });
     expect(client.prepareAccountTransaction).not.toHaveBeenCalled();
   });
@@ -124,24 +124,24 @@ describe('freighter-sender-signing', () => {
     const client = {
       prepareAccountTransaction: vi.fn().mockResolvedValue({ unsignedTxXdr: 'AAAA_UNSIGNED' }),
     };
-    vi.mocked(signFreighterTransaction).mockResolvedValue({
+    vi.mocked(signVarialTransaction).mockResolvedValue({
       signedTxXdr: 'AAAA_SIGNED',
       signerAddress: 'G' + 'B'.repeat(55),
       networkPassphrase: 'Test SDF Network ; September 2015',
     });
 
-    await expect(tryFreighterSenderSigning(client, PAYLOAD)).rejects.toBeInstanceOf(
-      FreighterSenderSigningError,
+    await expect(tryVarialSenderSigning(client, PAYLOAD)).rejects.toBeInstanceOf(
+      VarialSenderSigningError,
     );
   });
 
-  it('throws when the user rejects Freighter signing (no backend fallback)', async () => {
+  it('throws when the user rejects Varial signing (no backend fallback)', async () => {
     const client = {
       prepareAccountTransaction: vi.fn().mockResolvedValue({ unsignedTxXdr: 'AAAA_UNSIGNED' }),
     };
-    vi.mocked(signFreighterTransaction).mockRejectedValue(new Error('User declined request'));
+    vi.mocked(signVarialTransaction).mockRejectedValue(new Error('User declined request'));
 
-    await expect(tryFreighterSenderSigning(client, PAYLOAD)).rejects.toMatchObject({
+    await expect(tryVarialSenderSigning(client, PAYLOAD)).rejects.toMatchObject({
       code: 'USER_REJECTED',
     });
   });

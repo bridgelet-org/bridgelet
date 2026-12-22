@@ -1,5 +1,5 @@
 import { Asset, BASE_FEE, Horizon, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
-import { signFreighterTransaction } from '@/lib/wallet';
+import { signVarialTransaction } from '@/lib/wallet';
 
 /**
  * Step 2 of the send flow.
@@ -11,7 +11,7 @@ import { signFreighterTransaction } from '@/lib/wallet';
  * payment monitor (30s poll) then records it on the contract and flips the
  * account to `pending_claim`.
  *
- * This helper builds that payment from the sender's wallet, has Freighter sign
+ * This helper builds that payment from the sender's wallet, has Varial sign
  * it, and submits it to Horizon directly from the browser.
  */
 
@@ -59,7 +59,7 @@ function assertCanPayIssuedAsset(
   if (!line) {
     throw new FundingError(
       'MISSING_TRUSTLINE',
-      `Your wallet has no ${assetCode} trustline. Add one in Freighter before sending ${assetCode}.`,
+      `Your wallet has no ${assetCode} trustline. Add one in Varial before sending ${assetCode}.`,
     );
   }
   if (Number(line.balance) < Number(amount)) {
@@ -166,13 +166,13 @@ export async function fundEphemeralAccount(
 
   let signed;
   try {
-    signed = await signFreighterTransaction(unsignedXdr);
+    signed = await signVarialTransaction(unsignedXdr);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/reject|declin|denied|cancel/i.test(msg)) {
       throw new FundingError(
         'USER_REJECTED',
-        'Payment was not approved in Freighter. Approve it to fund the claim link.',
+        'Payment was not approved in Varial. Approve it to fund the claim link.',
       );
     }
     throw new FundingError('SUBMIT_FAILED', msg);
@@ -181,7 +181,7 @@ export async function fundEphemeralAccount(
   if (signed.signerAddress !== params.from) {
     throw new FundingError(
       'SIGNER_MISMATCH',
-      'The connected Freighter account does not match the wallet you selected. Reconnect and try again.',
+      'The connected Varial account does not match the wallet you selected. Reconnect and try again.',
     );
   }
 

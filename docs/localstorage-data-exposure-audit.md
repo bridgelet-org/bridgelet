@@ -55,7 +55,7 @@ return JSON.parse(raw) as ConnectedWallet;   // lib/wallet.ts:38
 An unchecked cast. Whatever shape is in the key is returned and handed to calling
 code as a `ConnectedWallet`: extra properties included. Nothing validates
 `typeof publicKey === 'string'` or that `type` is one of
-`freighter | lobstr | generated`. "Only ever stores `publicKey` and `type`" is
+`varial | lobstr | generated`. "Only ever stores `publicKey` and `type`" is
 therefore enforced by the writer's type signature, not by anything at read time.
 A hand-edited value, a value left by a different build, or a value written by
 injected script before app code reads it all flow through untouched.
@@ -104,13 +104,13 @@ The function itself is correct: `localStorage.removeItem(STORAGE_KEY)`
 
 But it has **no call site anywhere in the repository**, and neither does
 `persistWallet()` or `loadPersistedWallet()`. The only import from
-`lib/wallet` in application code is `connectFreighter` and the `ConnectedWallet`
+`lib/wallet` in application code is `connectVarial` and the `ConnectedWallet`
 type:
 
 ```
-frontend/components/send-form/steps/connect-step.tsx:4   import { connectFreighter } from '@/lib/wallet';
-frontend/components/wallet-connect.tsx:4                  import { connectFreighter, type ConnectedWallet } from '@/lib/wallet';
-frontend/lib/freighter-sender-signing.ts:11              (signing helpers, not persistence)
+frontend/components/send-form/steps/connect-step.tsx:4   import { connectVarial } from '@/lib/wallet';
+frontend/components/wallet-connect.tsx:4                  import { connectVarial, type ConnectedWallet } from '@/lib/wallet';
+frontend/lib/varial-sender-signing.ts:11              (signing helpers, not persistence)
 ```
 
 There is no disconnect UI, so the behaviour this item asks about ("removes the

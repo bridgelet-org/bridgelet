@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@stellar/freighter-api', () => ({
+vi.mock('@stellar/varial-sdk', () => ({
   default: {
     isConnected: vi.fn(),
     requestAccess: vi.fn(),
@@ -9,10 +9,10 @@ vi.mock('@stellar/freighter-api', () => ({
   },
 }));
 
-import freighter from '@stellar/freighter-api';
+import varial from '@stellar/varial-sdk';
 import {
-  isFreighterTransactionSigningAvailable,
-  signFreighterTransaction,
+  isVarialTransactionSigningAvailable,
+  signVarialTransaction,
 } from '@/lib/wallet';
 
 describe('wallet signing helpers', () => {
@@ -21,21 +21,21 @@ describe('wallet signing helpers', () => {
     process.env.NEXT_PUBLIC_CRYPTO_NETWORK = 'stellar-testnet';
   });
 
-  it('detects freighter transaction signing availability', () => {
-    expect(isFreighterTransactionSigningAvailable()).toBe(true);
+  it('detects varial transaction signing availability', () => {
+    expect(isVarialTransactionSigningAvailable()).toBe(true);
   });
 
   it('signs an unsigned xdr and returns signer metadata', async () => {
-    vi.mocked((freighter as any).signTransaction).mockResolvedValue({
+    vi.mocked((varial as any).signTransaction).mockResolvedValue({
       signedTxXdr: 'AAAA_SIGNED_XDR',
     });
-    vi.mocked((freighter as any).getAddress).mockResolvedValue({
+    vi.mocked((varial as any).getAddress).mockResolvedValue({
       address: 'G' + 'A'.repeat(55),
     });
 
-    const result = await signFreighterTransaction('AAAA_UNSIGNED_XDR');
+    const result = await signVarialTransaction('AAAA_UNSIGNED_XDR');
 
-    expect((freighter as any).signTransaction).toHaveBeenCalledWith('AAAA_UNSIGNED_XDR', {
+    expect((varial as any).signTransaction).toHaveBeenCalledWith('AAAA_UNSIGNED_XDR', {
       networkPassphrase: 'Test SDF Network ; September 2015',
     });
     expect(result).toEqual({
@@ -45,29 +45,29 @@ describe('wallet signing helpers', () => {
     });
   });
 
-  it('supports signedTxXDR from freighter response', async () => {
-    vi.mocked((freighter as any).signTransaction).mockResolvedValue({
+  it('supports signedTxXDR from varial response', async () => {
+    vi.mocked((varial as any).signTransaction).mockResolvedValue({
       signedTxXDR: 'AAAA_ALT_SIGNED_XDR',
     });
-    vi.mocked((freighter as any).getAddress).mockResolvedValue({
+    vi.mocked((varial as any).getAddress).mockResolvedValue({
       address: 'G' + 'B'.repeat(55),
     });
 
-    const result = await signFreighterTransaction('AAAA_UNSIGNED_XDR');
+    const result = await signVarialTransaction('AAAA_UNSIGNED_XDR');
     expect(result.signedTxXdr).toBe('AAAA_ALT_SIGNED_XDR');
   });
 
   it('throws for missing unsigned xdr', async () => {
-    await expect(signFreighterTransaction('   ')).rejects.toThrow(
+    await expect(signVarialTransaction('   ')).rejects.toThrow(
       'Missing unsigned transaction XDR from server.',
     );
   });
 
-  it('throws when freighter response does not include signed xdr', async () => {
-    vi.mocked((freighter as any).signTransaction).mockResolvedValue({});
+  it('throws when varial response does not include signed xdr', async () => {
+    vi.mocked((varial as any).signTransaction).mockResolvedValue({});
 
-    await expect(signFreighterTransaction('AAAA_UNSIGNED_XDR')).rejects.toThrow(
-      'Freighter did not return a signed transaction.',
+    await expect(signVarialTransaction('AAAA_UNSIGNED_XDR')).rejects.toThrow(
+      'Varial did not return a signed transaction.',
     );
   });
 });
