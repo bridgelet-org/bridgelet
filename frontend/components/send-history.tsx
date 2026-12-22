@@ -2,23 +2,53 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { listEphemeralAccounts, type EphemeralAccount } from '@/lib/bridgelet';
-import { RateLimitError } from '@/lib/create-bridgelet-client';
+import { listEphemeralAccounts, rotateClaimLink, type EphemeralAccount } from '@/lib/bridgelet';
+import { BridgeletApiError, RateLimitError } from '@/lib/create-bridgelet-client';
 import { analytics } from '@/lib/analytics';
-import { getRememberedClaimLinks } from '@/lib/claim-links';
 import { PaymentTimeline } from '@/components/payment-timeline';
 
 /**
  * Sender-facing list of payments.
  *
- * Server-provided `claimUrl` values are deliberately ignored because the
- * accounts endpoint is app-wide, not sender-scoped. A claim link is shown only
- * when this browser remembered it at creation time, allowing the sender to
- * recover the link after closing the success screen.
+ * The accounts endpoint is scoped to the signed-in sender. Claim links are
+ * never persisted in browser storage: a fresh link is minted on demand via
+ * POST /accounts/:id/claim-link and shown once for the current page view.
  */
 
 const PAGE_SIZE = 10;
 const RECOVERABLE_CLAIM_STATUSES = new Set(['pending_payment', 'pending_claim']);
+
+type HistoryError = {
+  message: string;
+  needsSignIn?: boolean;
+};
+
+function describeHistoryError(
+  err: unknown,
+  fallback: string,
+  resource: 'list' | 'link',
+): HistoryError {
+  if (err instanceof RateLimitError) {
+    return { message: err.message };
+  }
+  if (err instanceof BridgeletApiError) {
+    if (err.statusCode === 401) {
+      return {
+        message: 'Your session has expired. Sign in again to continue.',
+        needsSignIn: true,
+      };
+    }
+    if (err.statusCode === 404) {
+      return {
+        message:
+          resource === 'list'
+            ? "We couldn't find your payments."
+            : 'That payment could not be found. Refresh to see your latest payments.',
+      };
+    }
+  }
+  return { message: err instanceof Error ? err.message : fallback };
+}
 
 type StatusStyle = { label: string; dot: string; text: string };
 
@@ -99,12 +129,14 @@ function LoadingState() {
 export function SendHistory() {
   const [accounts, setAccounts] = useState<EphemeralAccount[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<HistoryError | null>(null);
   const [offset, setOffset] = useState(0);
   // Tracked separately from `accounts.length` so the Next button stays disabled
   // while a page is in flight and reflects the last loaded page size.
   const [hasMore, setHasMore] = useState(false);
-  const [rememberedClaimLinks, setRememberedClaimLinks] = useState<Record<string, string>>({});
+  const [rotatedClaimLinks, setRotatedClaimLinks] = useState<Record<string, string>>({});
+  const [rotatingAccountId, setRotatingAccountId] = useState<string | null>(null);
+  const [rotateError, setRotateError] = useState<HistoryError | null>(null);
   const [copiedAccountId, setCopiedAccountId] = useState<string | null>(null);
 
   const load = useCallback(async (nextOffset: number) => {
@@ -120,11 +152,7 @@ export function SendHistory() {
       setAccounts(page.accounts);
       setHasMore(nextOffset + page.accounts.length < page.total);
     } catch (err) {
-      if (err instanceof RateLimitError) {
-        setError(err.message);
-      } else {
-        setError(err instanceof Error ? err.message : 'Could not load your payments.');
-      }
+      setError(describeHistoryError(err, 'Could not load your payments.', 'list'));
       setHasMore(false);
     } finally {
       setLoading(false);
@@ -135,9 +163,18 @@ export function SendHistory() {
     void load(offset);
   }, [load, offset]);
 
-  useEffect(() => {
-    setRememberedClaimLinks(getRememberedClaimLinks());
-  }, []);
+  async function handleGetNewLink(accountId: string) {
+    setRotatingAccountId(accountId);
+    setRotateError(null);
+    try {
+      const { claimUrl } = await rotateClaimLink(accountId);
+      setRotatedClaimLinks((previous) => ({ ...previous, [accountId]: claimUrl }));
+    } catch (err) {
+      setRotateError(describeHistoryError(err, 'Could not create a new claim link.', 'link'));
+    } finally {
+      setRotatingAccountId(null);
+    }
+  }
 
   async function handleCopyClaimLink(accountId: string, claimUrl: string) {
     try {
@@ -163,14 +200,23 @@ export function SendHistory() {
         role="alert"
         className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950"
       >
-        <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
-        <button
-          type="button"
-          onClick={() => void load(offset)}
-          className="mt-2 rounded border border-red-300 px-3 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 dark:border-red-700 dark:text-red-200"
-        >
-          Try again
-        </button>
+        <p className="text-sm text-red-700 dark:text-red-300">{error.message}</p>
+        {error.needsSignIn ? (
+          <Link
+            href="/send"
+            className="mt-2 inline-block rounded border border-red-300 px-3 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 dark:border-red-700 dark:text-red-200"
+          >
+            Sign in again
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void load(offset)}
+            className="mt-2 rounded border border-red-300 px-3 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 dark:border-red-700 dark:text-red-200"
+          >
+            Try again
+          </button>
+        )}
       </div>
     );
   }
@@ -187,11 +233,26 @@ export function SendHistory() {
 
   return (
     <div className="space-y-4">
+      {rotateError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950"
+        >
+          <p className="text-sm text-red-700 dark:text-red-300">{rotateError.message}</p>
+          {rotateError.needsSignIn && (
+            <Link
+              href="/send"
+              className="mt-2 inline-block rounded border border-red-300 px-3 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 dark:border-red-700 dark:text-red-200"
+            >
+              Sign in again
+            </Link>
+          )}
+        </div>
+      )}
       <ul className="space-y-3">
         {safeAccounts.map((account) => {
-          const claimUrl = RECOVERABLE_CLAIM_STATUSES.has(account.status)
-            ? rememberedClaimLinks[account.accountId]
-            : undefined;
+          const recoverable = RECOVERABLE_CLAIM_STATUSES.has(account.status);
+          const claimUrl = recoverable ? rotatedClaimLinks[account.accountId] : undefined;
           const whatsappShareUrl = claimUrl
             ? `https://wa.me/?text=${encodeURIComponent(
                 `Here is your payment claim link via Bridgelet: ${claimUrl}`,
@@ -217,10 +278,26 @@ export function SendHistory() {
                 <span>Expires {formatDate(account.expiresAt)}</span>
               </div>
 
+              {recoverable && !claimUrl && (
+                <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => void handleGetNewLink(account.accountId)}
+                    disabled={rotatingAccountId === account.accountId}
+                    className="rounded border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {rotatingAccountId === account.accountId ? 'Generating...' : 'Get new link'}
+                  </button>
+                </div>
+              )}
+
               {claimUrl && whatsappShareUrl && (
                 <div className="mt-3 space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                  <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                    Your old link no longer works. Share this new link instead.
+                  </p>
                   <p className="break-all text-xs text-slate-600 dark:text-slate-300">
-                    Claim link saved in this browser:{' '}
+                    New claim link:{' '}
                     <a
                       href={claimUrl}
                       data-testid={`recovered-claim-link-${account.accountId}`}

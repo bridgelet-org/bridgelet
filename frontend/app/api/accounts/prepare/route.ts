@@ -1,9 +1,6 @@
 import { NextRequest } from 'next/server';
-import {
-  forwardAccountsRequest,
-  getRequestId,
-  parseJsonBodyOrError,
-} from '../_proxy';
+import { rejectCrossOrigin } from '@/lib/same-origin';
+import { forwardAccountsRequest, getRequestId, parseJsonBodyOrError } from '../_proxy';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -17,6 +14,9 @@ export const fetchCache = 'force-no-store';
  * intentionally surface so the send UI can fall back to backend signing.
  */
 export async function POST(req: NextRequest) {
+  const rejected = rejectCrossOrigin(req);
+  if (rejected) return rejected;
+
   const requestId = getRequestId(req);
   const raw = await req.text();
 
@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
   if (parseError) return parseError;
 
   return forwardAccountsRequest(
+    req,
     '/accounts/prepare',
     {
       method: 'POST',

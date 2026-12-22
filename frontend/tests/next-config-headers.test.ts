@@ -42,6 +42,31 @@ describe('next.config.js: security headers', () => {
     expect(referrerHeader!.value).toBe('no-referrer');
   });
 
+  it('emits a report-only Content-Security-Policy for every route', async () => {
+    const headerRules = await nextConfig.headers!();
+
+    const globalRule = headerRules.find((rule) => rule.source === '/:path*');
+    expect(globalRule, 'Expected a global header rule for /:path*').toBeDefined();
+
+    const cspHeader = globalRule!.headers.find(
+      (h) => h.key.toLowerCase() === 'content-security-policy-report-only',
+    );
+    expect(cspHeader, 'Expected Content-Security-Policy-Report-Only').toBeDefined();
+
+    const policy = cspHeader!.value;
+    expect(policy).toContain("default-src 'self'");
+    expect(policy).toContain("script-src 'self'");
+    expect(policy).toContain("object-src 'none'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).toContain('connect-src');
+    expect(policy).toContain('https://api.coingecko.com');
+
+    const enforcingCsp = headerRules.some((rule) =>
+      rule.headers.some((h) => h.key.toLowerCase() === 'content-security-policy'),
+    );
+    expect(enforcingCsp, 'CSP must start in report-only mode').toBe(false);
+  });
+
   it('does not emit the Referrer-Policy header for other routes', async () => {
     const headerRules = await nextConfig.headers!();
 

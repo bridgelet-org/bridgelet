@@ -1,4 +1,43 @@
 /** @type {import('next').NextConfig} */
+
+function envOrigin(value) {
+  if (!value) return null;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
+
+const plausibleOrigin =
+  envOrigin(process.env.NEXT_PUBLIC_PLAUSIBLE_API_HOST) ?? 'https://plausible.io';
+const scriptSources = [...new Set(["'self'", plausibleOrigin])];
+const connectSources = [
+  ...new Set(
+    [
+      "'self'",
+      plausibleOrigin,
+      'https://api.coingecko.com',
+      'https://horizon-testnet.stellar.org',
+      'https://horizon.stellar.org',
+      envOrigin(process.env.NEXT_PUBLIC_API_BASE_URL),
+      envOrigin(process.env.NEXT_PUBLIC_HORIZON_URL),
+    ].filter(Boolean),
+  ),
+];
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  `script-src ${scriptSources.join(' ')}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  `connect-src ${connectSources.join(' ')}`,
+].join('; ');
+
 const nextConfig = {
   reactStrictMode: true,
   turbopack: {
@@ -37,6 +76,18 @@ const nextConfig = {
 
   async headers() {
     return [
+      {
+        source: '/:path*',
+        headers: [
+          {
+            // Report-only while the policy is validated against Next.js inline
+            // bootstrap scripts and the theme initializer. See
+            // docs/security-model.mdx for the report-only to enforce plan.
+            key: 'Content-Security-Policy-Report-Only',
+            value: contentSecurityPolicy,
+          },
+        ],
+      },
       {
         source: '/c/:token',
         headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
