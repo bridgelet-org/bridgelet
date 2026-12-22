@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { connectFreighter } from '@/lib/wallet';
+import { connectVarial } from '@/lib/wallet';
 import { signInWithWallet, signOut } from '@/lib/auth-client';
 import { ChainSelector } from '@/components/chain-selector';
 import { analytics } from '@/lib/analytics';
@@ -32,7 +32,7 @@ export function ConnectStep({ publicKey, onConnected }: ConnectStepProps) {
     setStatus('connecting');
     setError(null);
     try {
-      const wallet = await connectFreighter();
+      const wallet = await connectVarial();
       setConnectedWallet(wallet);
       setStatus('idle');
     } catch (err) {
@@ -83,7 +83,7 @@ export function ConnectStep({ publicKey, onConnected }: ConnectStepProps) {
           disabled={status === 'signing-in'}
           className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700 disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
         >
-          {status === 'signing-in' ? 'Signing in…' : 'Sign in with Freighter'}
+          {status === 'signing-in' ? 'Signing in…' : 'Sign in with Varial'}
         </button>
         {status === 'error' && error && (
           <p role="alert" className="text-sm text-red-600 dark:text-red-400">
@@ -110,7 +110,7 @@ export function ConnectStep({ publicKey, onConnected }: ConnectStepProps) {
         disabled={status === 'connecting'}
         className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700 disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
       >
-        {status === 'connecting' ? 'Connecting…' : 'Connect Freighter Wallet'}
+        {status === 'connecting' ? 'Connecting…' : 'Connect Varial Wallet'}
       </button>
       {status === 'error' && error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
@@ -119,12 +119,12 @@ export function ConnectStep({ publicKey, onConnected }: ConnectStepProps) {
       )}
       <p className="text-xs text-slate-500 dark:text-slate-400">
         <a
-          href="https://docs.freighter.app"
+          href="https://docs.varialwallet.com"
           target="_blank"
           rel="noopener noreferrer"
           className="underline underline-offset-2 hover:text-slate-800 dark:hover:text-slate-200"
         >
-          Install Freighter
+          Install Varial
         </a>
       </p>
     </div>

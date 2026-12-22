@@ -1,4 +1,4 @@
-import { signFreighterTransaction } from '@/lib/wallet';
+import { signVarialTransaction } from '@/lib/wallet';
 
 export interface AuthSession {
   address: string;
@@ -60,7 +60,7 @@ export async function signInWithWallet(address: string): Promise<AuthSession> {
     throw new Error('The sign-in challenge was missing.');
   }
 
-  const signed = await signFreighterTransaction(challenge.challenge);
+  const signed = await signVarialTransaction(challenge.challenge);
   if (signed.signerAddress !== address) {
     throw new Error('The wallet changed while signing in. Reconnect and try again.');
   }

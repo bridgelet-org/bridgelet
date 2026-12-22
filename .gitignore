@@ -65,3 +65,6 @@ ios/
 
 # Local env files
 .env*.local
+
+# TypeScript incremental build cache
+*.tsbuildinfo

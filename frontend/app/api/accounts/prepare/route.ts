@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
 
 /**
- * Experimental Freighter sender-signing prepare endpoint.
+ * Experimental Varial sender-signing prepare endpoint.
  *
  * Proxies account-creation payloads to the SDK's `/accounts/prepare` route,
  * which returns an unsigned transaction XDR for client-side wallet signing.

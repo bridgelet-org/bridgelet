@@ -76,10 +76,10 @@ Bridgelet uses wallet-signature authentication for senders. No passwords or API 
 
 **Flow:**
 
-1. Sender connects Freighter (desktop) or pastes a public key (LOBSTR / mobile fallback, see `lib/wallet.ts`).
+1. Sender connects Varial (desktop) or pastes a public key (LOBSTR / mobile fallback, see `lib/wallet.ts`).
 2. Frontend calls `POST /api/auth/challenge` with the sender's public key.
 3. Backend returns a time-limited challenge string.
-4. Frontend asks the wallet to sign the challenge via `window.freighter.signAuthEntry()`.
+4. Frontend asks the wallet to sign the challenge via `window.varial.signAuthEntry()`.
 5. Frontend submits the signature to `POST /api/auth/verify`.
 6. Backend verifies the signature against the public key and issues a short-lived JWT.
 
@@ -192,7 +192,7 @@ Each payment intent creates a dedicated Stellar ephemeral account:
 | All API calls | HTTPS only; HTTP rejected |
 | JWT transmission | `Authorization: Bearer` header only: never in URL query params |
 | Claim token in URL | Path segment only (`/claim/[token]`), not query string: avoids leaking token in `Referer` headers |
-| Wallet private keys | Never transmitted; signing happens locally in the Freighter extension |
+| Wallet private keys | Never transmitted; signing happens locally in the Varial extension |
 | Recipient wallet address | Not stored by default; sent only in the claim redemption POST body |
 | PII in analytics | No PII in analytics payloads; wallet addresses excluded from most events (see `analytics-spec.md`) |
 | CORS | Strict origin policy on the API; browser UI origin allowlisted explicitly |
@@ -334,8 +334,8 @@ These items are referenced in the original security model PDF but are explicitly
 | `docs/sender-auth-model.md` | Wallet-based auth decision rationale |
 | `docs/FRONTEND_TECHNICAL_SPEC.md` | JWT structure, session management, wallet integration |
 | `docs/bridgelet-frd-ui-ux.md` | Claim flow requirements and error states |
-| `frontend/lib/wallet.ts` | Freighter connect, LOBSTR fallback, `generateNewWallet()` |
+| `frontend/lib/wallet.ts` | Varial connect, LOBSTR fallback, `generateNewWallet()` |
 | `frontend/mocks/handlers/claims.ts` | Sweep stub (dev only) |
 | `frontend/app/claim/[token]/page.tsx` | Demo claim page (real API fetch pending) |
-| [Freighter JS API](https://docs.freighter.app) | Wallet signing interface |
+| [Varial JS API](https://docs.varialwallet.com) | Wallet signing interface |
 | [Stellar Security Best Practices](https://developers.stellar.org/docs/learn/encyclopedia/security) | Network-layer guidance |

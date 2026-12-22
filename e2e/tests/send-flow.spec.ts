@@ -3,13 +3,13 @@
  *
  * Exercises the multi-step send form in isolation:
  *   1. Navigate to /send
- *   2. Connect wallet (Freighter mock)
+ *   2. Connect wallet (Varial mock)
  *   3. Configure expiry settings
  *   4. Fill in recipient details (email, amount, memo)
  *   5. Review and confirm
  *   6. Verify success state
  *
- * These tests reuse the shared `sendPage` fixture (freighter postMessage
+ * These tests reuse the shared `sendPage` fixture (varial postMessage
  * mock + happy-path API route interceptors) so they stay deterministic.
  */
 
@@ -23,7 +23,7 @@ test.describe('Send flow', () => {
     await expect(
       page.getByRole('heading', { name: /step 1 of 4: connect wallet/i }),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: /connect freighter wallet/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /connect varial wallet/i })).toBeVisible();
     await sendPage.connectWallet();
 
     // Step 2: Expiry configuration
@@ -76,7 +76,7 @@ test.describe('Send flow', () => {
     await expect(
       page.getByRole('heading', { name: /step 1 of 4: connect wallet/i }),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: /connect freighter wallet/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /connect varial wallet/i })).toBeVisible();
     await expect(
       page.locator('p', { hasText: /connect your wallet to authorise payments/i }),
     ).toBeVisible();
