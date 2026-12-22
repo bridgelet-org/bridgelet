@@ -4,6 +4,7 @@ import type {
   AccountEvent,
   AccountResponse,
   AccountsListResponse,
+  ClaimLinkResponse,
   VerifyClaimRequest,
   RedeemClaimRequest,
   RedeemClaimResponse,
@@ -262,6 +263,13 @@ export class BridgeletClient {
   getAccount(accountId: string): Promise<AccountResponse> {
     return this.request<AccountResponse>(
       `${this.internalBaseUrl}/api/accounts/${encodeURIComponent(accountId)}`,
+    );
+  }
+
+  rotateClaimLink(accountId: string): Promise<ClaimLinkResponse> {
+    return this.request<ClaimLinkResponse>(
+      `${this.internalBaseUrl}/api/accounts/${encodeURIComponent(accountId)}/claim-link`,
+      { method: 'POST' },
     );
   }
 

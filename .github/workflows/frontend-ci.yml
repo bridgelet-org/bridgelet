@@ -45,6 +45,8 @@ jobs:
             "has_typecheck=" + ("typecheck" in s),
             "has_build=" + ("build" in s),
             "has_test=" + ("test" in s),
+            "has_a11y=" + ("test:a11y:ci" in s),
+            "has_coverage=" + ("test:coverage" in s),
             "has_e2e=" + ("test:e2e" in s)
           ].join("\n");
           fs.appendFileSync(process.env.GITHUB_OUTPUT, out + "\n");'
@@ -62,15 +64,15 @@ jobs:
         run: npm test
 
       - name: Run accessibility (axe-core) tests
-        if: steps.pkg.outputs.has_test == 'true'
+        if: steps.pkg.outputs.has_a11y == 'true'
         run: npm run test:a11y:ci
 
       - name: Run unit tests with coverage
-        if: steps.pkg.outputs.has_test == 'true'
+        if: steps.pkg.outputs.has_coverage == 'true'
         run: npm run test:coverage
 
       - name: Upload coverage to Codecov
-        if: steps.pkg.outputs.has_test == 'true'
+        if: steps.pkg.outputs.has_coverage == 'true'
         uses: codecov/codecov-action@v4
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -80,7 +82,7 @@ jobs:
           fail_ci_if_error: false
 
       - name: Comment coverage on PR
-        if: steps.pkg.outputs.has_test == 'true' && github.event_name == 'pull_request'
+        if: steps.pkg.outputs.has_coverage == 'true' && github.event_name == 'pull_request'
         uses: actions/github-script@v7
         with:
           script: |
@@ -97,7 +99,7 @@ jobs:
             fs.writeFileSync('coverage-comment.md', body);
 
       - name: Post coverage summary as PR comment
-        if: steps.pkg.outputs.has_test == 'true' && github.event_name == 'pull_request'
+        if: steps.pkg.outputs.has_coverage == 'true' && github.event_name == 'pull_request'
         uses: actions/github-script@v7
         with:
           script: |

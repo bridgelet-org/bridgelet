@@ -90,8 +90,9 @@ Bridgelet uses wallet-signature authentication for senders. No passwords or API 
 - Payload: `{ sub: "G...", iat, exp, type: "wallet_auth" }`
 
 **Token storage:**
-- Stored in `sessionStorage` (cleared on tab close).
-- `localStorage` is used only for wallet persistence (`bridgelet_wallet`), not for the JWT.
+- Stored in an `httpOnly`, `Secure`, `SameSite=Lax` cookie named `bridgelet_session`, issued by the frontend's `POST /api/auth/verify` route handler. Browser JavaScript cannot read it.
+- Never stored in `localStorage`, `sessionStorage`, or any `NEXT_PUBLIC_*` value. `localStorage` is used only for wallet persistence (`bridgelet_wallet`), not for the JWT.
+- Signing out calls `POST /api/auth/sign-out`, which expires the cookie. Switching wallets replaces the session, and a signer-address mismatch drops it.
 
 ### Recipient Authentication
 
@@ -297,13 +298,18 @@ The claim page does not call `GET /claim/:token` against the real API. It render
 
 ---
 
-### 🟡 STUB 4: Content Security Policy Not Enforced
+### STUB 4: Content Security Policy in Report-Only Mode
 
-No `Content-Security-Policy` header is configured in `next.config.js`. This leaves the app exposed to XSS vectors that could exfiltrate JWTs from `sessionStorage`.
+`next.config.js` emits a `Content-Security-Policy-Report-Only` header on every route. The policy uses `default-src 'self'`, `script-src 'self'` plus the configured Plausible origin, an explicit `connect-src` allowlist, `object-src 'none'`, and `frame-ancestors 'none'`.
 
-**Required before launch:**
-- Add CSP headers in `next.config.js` with `script-src 'self'`, `connect-src` allowlist, and `object-src 'none'`.
-- Audit for `dangerouslySetInnerHTML` usage.
+Report-only mode is deliberate: it surfaces violations without breaking the app while the policy is validated. The current Next.js bootstrap and theme initialization use inline scripts, and local development uses additional inline evaluation, so enforcing this exact policy now would block page rendering.
+
+**Report-only to enforce plan:**
+- Deploy with the report-only header and collect violation reports from production traffic.
+- Replace inline scripts with nonces or hashes, or document each required hash, and remove development-only allowances from the production policy.
+- Confirm the `connect-src` allowlist covers the configured SDK, Horizon, CoinGecko, and analytics origins.
+- Switch the header key from `Content-Security-Policy-Report-Only` to `Content-Security-Policy` once violations are understood and resolved.
+- Add a report-to endpoint before enforcement if ongoing monitoring is required.
 
 ---
 

@@ -127,9 +127,9 @@ function mapApiCodeToCreationInfo(
   if (statusCode === 401) {
     return {
       code: AccountCreationErrorCode.UNAUTHORIZED,
-      userMessage: 'The server could not authenticate with the Bridgelet API.',
+      userMessage: 'Your session could not be authenticated with the Bridgelet API.',
       retryable: false,
-      suggestion: 'Check BRIDGELET_SDK_TOKEN in .env.local and JWT_SECRET on the SDK, then restart both.',
+      suggestion: 'Reconnect your wallet to sign in again, then retry.',
     };
   }
 

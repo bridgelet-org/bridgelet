@@ -32,16 +32,84 @@ const APP_URL = process.env['NEXT_PUBLIC_APP_URL'] || 'http://localhost:3000';
 // A real, valid Stellar strkey is required: Operation.payment() validates the
 // destination before building the transaction XDR.
 const EPHEMERAL_PUBLIC_KEY = 'GCQZD2HXO42UGHOSUFQZG27FBOAYV35QZ5SIVE5AEJ5M5N57FAPESIYI';
+const DEFAULT_OWNER = 'GCQCSGSQLB4TPCPVP6QKIVBAW5RQWYESS2WQI3KET2U4XKFACRJRQEUI';
+const OTHER_OWNER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 
 /** In-memory store so POST /accounts followed by GET /accounts/:id is coherent. */
 const accounts = new Map();
+const accountOwners = new Map();
+const sdkRequests = [];
+
+function saveAccount(account, owner) {
+  accounts.set(account.accountId, account);
+  accountOwners.set(account.accountId, owner);
+}
+
+function ownedAccount(owner, id) {
+  const account = accounts.get(id);
+  if (!account || accountOwners.get(id) !== owner) return null;
+  return account;
+}
+
+function recordSdkRequest(req, path) {
+  sdkRequests.push({
+    method: req.method || 'GET',
+    path,
+    authorization: req.headers.authorization || null,
+  });
+  if (sdkRequests.length > 200) sdkRequests.shift();
+}
 
 function iso(daysFromNow = 0) {
   return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
 }
 
-function makeAccount(id, amount, asset) {
-  return {
+function base64url(value) {
+  return Buffer.from(JSON.stringify(value)).toString('base64url');
+}
+
+function makeSenderToken(address) {
+  const now = Math.floor(Date.now() / 1000);
+  return [
+    base64url({ alg: 'HS256', typ: 'JWT' }),
+    base64url({ sub: address, role: 'sender', type: 'api', iat: now, exp: now + 3600 }),
+    'stub-signature',
+  ].join('.');
+}
+
+function readSenderToken(req) {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return null;
+  const token = header.slice('Bearer '.length);
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (
+      typeof payload.sub !== 'string' ||
+      payload.role !== 'sender' ||
+      payload.type !== 'api' ||
+      typeof payload.exp !== 'number' ||
+      payload.exp * 1000 <= Date.now()
+    ) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function requireSender(req, res) {
+  const sender = readSenderToken(req);
+  if (!sender) {
+    json(res, 401, errorBody('UNAUTHORIZED', 'A valid sender token is required.'));
+  }
+  return sender;
+}
+
+function makeAccount(id, amount, asset, owner) {
+  const account = {
     accountId: id,
     publicKey: EPHEMERAL_PUBLIC_KEY,
     claimUrl: `${APP_URL}/claim/${id}`,
@@ -51,13 +119,18 @@ function makeAccount(id, amount, asset) {
     expiresAt: iso(7),
     createdAt: iso(0),
   };
+  saveAccount(account, owner);
+  return account;
 }
 
-// Pre-seed a couple of accounts so GET /accounts is never empty and the
-// history page has data to render.
+// Pre-seed accounts for two different senders so history isolation can be
+// asserted. The first sender also has a claimed payment where no new link
+// should be offered.
 ['stub-claim-1', 'stub-claim-2'].forEach((id, i) => {
-  accounts.set(id, makeAccount(id, `${10 + i}.0000000`, 'XLM'));
+  makeAccount(id, `${10 + i}.0000000`, 'XLM', DEFAULT_OWNER);
 });
+makeAccount('stub-claimed-1', '25.0000000', 'XLM', DEFAULT_OWNER).status = 'claimed';
+makeAccount('stub-other-1', '77.0000000', 'XLM', OTHER_OWNER);
 
 function json(res, status, body) {
   const payload = JSON.stringify(body);
@@ -202,27 +275,106 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // ── Accounts (proxied from the Next server) ────────────────────────────
-  if (path === '/accounts' && method === 'POST') {
+  if (path === '/auth/challenge' && method === 'POST') {
     const body = await readBody(req);
+    json(res, 201, {
+      challenge: `stub-challenge-${String(body.address || '')}-${Date.now()}`,
+      expiresAt: iso(0.01),
+    });
+    return;
+  }
+  if (path === '/auth/verify' && method === 'POST') {
+    const body = await readBody(req);
+    if (typeof body.address !== 'string' || typeof body.signedChallenge !== 'string') {
+      json(res, 400, errorBody('INVALID_REQUEST', 'Address and signed challenge are required.'));
+      return;
+    }
+    json(res, 201, {
+      token: makeSenderToken(body.address),
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    return;
+  }
+
+  if (path === '/__stub/requests' && method === 'GET') {
+    json(res, 200, { requests: sdkRequests });
+    return;
+  }
+  if (path === '/__stub/requests' && method === 'DELETE') {
+    sdkRequests.length = 0;
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  // ── Accounts (proxied from the Next server) ────────────────────────────
+  if (path.startsWith('/accounts')) {
+    recordSdkRequest(req, path);
+  }
+  if (path === '/accounts' && method === 'POST') {
+    const sender = requireSender(req, res);
+    if (!sender) return;
+    const body = await readBody(req);
+    if (
+      typeof body.fundingSource === 'string' &&
+      body.fundingSource.length > 0 &&
+      body.fundingSource !== sender.sub
+    ) {
+      json(res, 403, errorBody('FORBIDDEN', 'Funding source must match the signed-in sender.'));
+      return;
+    }
     const id = `stub-claim-${accounts.size + 1}`;
-    const account = makeAccount(id, body.amount || '1.0000000', 'XLM');
+    const account = makeAccount(id, body.amount || '1.0000000', 'XLM', sender.sub);
     account.status = 'pending_payment';
-    accounts.set(id, account);
     json(res, 201, account);
     return;
   }
   if (path === '/accounts' && method === 'GET') {
-    const limit = Number(url.searchParams.get('limit') || accounts.size);
+    const sender = requireSender(req, res);
+    if (!sender) return;
+    const all = [...accounts.values()].filter(
+      (account) => accountOwners.get(account.accountId) === sender.sub,
+    );
+    const limit = Number(url.searchParams.get('limit') || all.length);
     const offset = Number(url.searchParams.get('offset') || 0);
-    const all = [...accounts.values()];
     // The real SDK returns `{ accounts, total }`, not a bare array (#956).
     json(res, 200, { accounts: all.slice(offset, offset + limit), total: all.length });
     return;
   }
-  if (path.startsWith('/accounts/')) {
-    const id = decodeURIComponent(path.slice('/accounts/'.length));
-    const account = accounts.get(id) || makeAccount(id, '1.0000000', 'XLM');
+  const claimLinkMatch = /^\/accounts\/([^/]+)\/claim-link$/.exec(path);
+  if (claimLinkMatch && method === 'POST') {
+    const sender = requireSender(req, res);
+    if (!sender) return;
+    const id = decodeURIComponent(claimLinkMatch[1]);
+    if (!ownedAccount(sender.sub, id)) {
+      json(res, 404, errorBody('NOT_FOUND', 'Payment not found.'));
+      return;
+    }
+    json(res, 201, { claimUrl: `${APP_URL}/claim/rotated-${id}` });
+    return;
+  }
+  const eventsMatch = /^\/accounts\/([^/]+)\/events$/.exec(path);
+  if (eventsMatch && method === 'GET') {
+    const sender = requireSender(req, res);
+    if (!sender) return;
+    const id = decodeURIComponent(eventsMatch[1]);
+    if (!ownedAccount(sender.sub, id)) {
+      json(res, 404, errorBody('NOT_FOUND', 'Payment not found.'));
+      return;
+    }
+    json(res, 200, []);
+    return;
+  }
+  const accountMatch = /^\/accounts\/([^/]+)$/.exec(path);
+  if (accountMatch && method === 'GET') {
+    const sender = requireSender(req, res);
+    if (!sender) return;
+    const id = decodeURIComponent(accountMatch[1]);
+    const account = ownedAccount(sender.sub, id);
+    if (!account) {
+      json(res, 404, errorBody('NOT_FOUND', 'Payment not found.'));
+      return;
+    }
     json(res, 200, account);
     return;
   }

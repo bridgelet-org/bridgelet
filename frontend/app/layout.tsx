@@ -5,6 +5,7 @@ import { DevToolbar } from '@/components/dev-toolbar';
 import { MockProvider } from '@/components/mock-provider';
 import { ThemeProvider } from '@/components/theme-provider';
 import { PlausibleScript } from '@/components/plausible-script';
+import { LegacyClaimLinkCleanup } from '@/components/legacy-claim-link-cleanup';
 
 export const metadata: Metadata = {
   title: 'Bridgelet Payments',
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: RootLayoutProps) {
       </head>
       <body>
         <ThemeProvider>
+          <LegacyClaimLinkCleanup />
           {children}
           {isDev && <DevToolbar />}
           {isDev && <MockProvider />}
