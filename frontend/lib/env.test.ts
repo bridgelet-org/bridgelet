@@ -38,6 +38,22 @@ describe('publicEnv', () => {
     expect(publicEnv.NEXT_PUBLIC_APP_URL).toBe('https://bridgelet.vercel.app/');
     expect(publicEnv.NEXT_PUBLIC_SUPPORT_EMAIL).toBe('support@example.com');
   });
+
+  it('defaults the passkey claim flag to false', async () => {
+    vi.stubEnv('NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED', '');
+    const { publicEnv } = await import('./env');
+    expect(publicEnv.NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED).toBe(false);
+  });
+
+  it('parses explicit passkey flag values and trims kit settings', async () => {
+    vi.stubEnv('NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED', ' TRUE ');
+    vi.stubEnv('NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL', ' https://rpc.example ');
+
+    const { publicEnv } = await import('./env');
+
+    expect(publicEnv.NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED).toBe(true);
+    expect(publicEnv.NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL).toBe('https://rpc.example');
+  });
 });
 
 describe('normalizeAppUrl', () => {

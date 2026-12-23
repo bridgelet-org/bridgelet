@@ -34,7 +34,9 @@ type ClaimEvent =
   | 'Sender Signup CTA Clicked'
   | 'Explorer Link Clicked'
   | 'Error Displayed'
-  | 'Retry Clicked';
+  | 'Retry Clicked'
+  | 'passkey_account_created'
+  | 'passkey_claim_submitted';
 
 type EventProps = Record<string, string | number | boolean | null>;
 
@@ -805,8 +807,33 @@ export const analytics = {
       attempt_number: attemptNumber,
     }),
 
+  passkeyAccountCreated: ({
+    claimId,
+    assetType,
+  }: {
+    claimId: string;
+    assetType?: string;
+  }) =>
+    track('passkey_account_created', {
+      journey: 'recipient',
+      claim_id: claimId,
+      ...(assetType ? { asset_type: assetType } : {}),
+    }),
+  passkeyClaimSubmitted: ({
+    claimId,
+    assetType,
+  }: {
+    claimId: string;
+    assetType?: string;
+  }) =>
+    track('passkey_claim_submitted', {
+      journey: 'recipient',
+      claim_id: claimId,
+      ...(assetType ? { asset_type: assetType } : {}),
+    }),
+
   /**
-   * §5.4 Claim Success Viewed: fires when the post-claim success screen is displayed.
+   * Journey recipient Claim Success Viewed: fires when the post-claim success screen is displayed.
    */
   claimSuccessViewed: ({ claimId, assetType }: ClaimSuccessViewedProps) =>
     track('Claim Success Viewed', {

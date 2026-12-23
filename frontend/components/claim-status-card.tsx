@@ -5,8 +5,17 @@ import { RateLimitBanner } from '@/components/rate-limit-banner';
 import { RateLimitError } from '@/lib/api/client';
 import { ChainSelector } from '@/components/chain-selector';
 import { AccountStatus } from '@/lib/api/types';
-import { explorerTxUrl } from '@/lib/explorer';
+import { explorerContractUrl, explorerTxUrl } from '@/lib/explorer';
 import { analytics, type ValidationError } from '@/lib/analytics';
+import {
+  createPasskeySmartAccount,
+  getPasskeyClaimConfig,
+  isPasskeyClaimFlagEnabled,
+  isPasskeyClaimRuntimeAvailable,
+  isSmartAccountAddress,
+  PasskeyClaimError,
+  passkeyClaimErrorMessage,
+} from '@/lib/passkey-claim';
 
 /**
  * ClaimStatus mirrors the backend's real AccountStatus enum instead of a
@@ -137,6 +146,32 @@ function deriveValidationError(address: string): ValidationError {
   return 'invalid_checksum';
 }
 
+type DestinationKind = 'manual' | 'passkey';
+
+function CopyAddressButton({ address, ariaLabel }: { address: string; ariaLabel: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      aria-label={ariaLabel}
+      className="shrink-0 rounded border border-slate-300 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+    >
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  );
+}
+
 function AvailablePanel({
   claimId,
   amountStroops,
@@ -154,6 +189,12 @@ function AvailablePanel({
   const [rateLimit, setRateLimit] = useState<number | null | undefined>(undefined);
   const [claimError, setClaimError] = useState<string | null>(null);
   const [destinationAddress, setDestinationAddress] = useState('');
+  const passkeyEnabled = isPasskeyClaimFlagEnabled();
+  const [passkeyAvailable, setPasskeyAvailable] = useState<boolean | null>(null);
+  const [destinationKind, setDestinationKind] = useState<DestinationKind>('manual');
+  const [passkeyAddress, setPasskeyAddress] = useState('');
+  const [creatingPasskey, setCreatingPasskey] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<PasskeyClaimError | null>(null);
   // Counts claim attempts so Retry Clicked can report attempt_number.
   const attemptNumberRef = useRef(0);
   // Prevents Error Displayed from firing again if the user edits the address
@@ -164,6 +205,28 @@ function AvailablePanel({
 
   // Matches the backend's Stellar public key validation (StrKey ed25519 public keys).
   const isValidAddress = /^G[A-Z2-7]{55}$/.test(destinationAddress);
+  const isPasskeyDestination =
+    destinationKind === 'passkey' && isSmartAccountAddress(passkeyAddress);
+  const canClaim = isPasskeyDestination || (destinationKind === 'manual' && isValidAddress);
+
+  useEffect(() => {
+    if (!passkeyEnabled) return;
+    if (!getPasskeyClaimConfig()) {
+      setPasskeyAvailable(false);
+      return;
+    }
+    let cancelled = false;
+    isPasskeyClaimRuntimeAvailable()
+      .then((available) => {
+        if (!cancelled) setPasskeyAvailable(available);
+      })
+      .catch(() => {
+        if (!cancelled) setPasskeyAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [passkeyEnabled]);
 
   // §6 Error Displayed: fires once when claimError first appears.
   useEffect(() => {
@@ -197,8 +260,41 @@ function AvailablePanel({
     wasInvalid.current = invalid;
   }, [destinationAddress, isValidAddress, claimId, attemptNumber]);
 
+  async function handleCreatePasskey() {
+    if (!claimId) {
+      setPasskeyError(
+        new PasskeyClaimError(
+          'deployment_failed',
+          'The smart account could not be created. Please try again.',
+        ),
+      );
+      return;
+    }
+    setCreatingPasskey(true);
+    setPasskeyError(null);
+    setRateLimit(undefined);
+    try {
+      const { address } = await createPasskeySmartAccount(claimId);
+      setPasskeyAddress(address);
+      setDestinationKind('passkey');
+      setDestinationAddress('');
+      analytics.passkeyAccountCreated({ claimId, assetType: assetCode });
+    } catch (err) {
+      setPasskeyError(
+        err instanceof PasskeyClaimError
+          ? err
+          : new PasskeyClaimError(
+              'deployment_failed',
+              'The smart account could not be created. Please try again.',
+            ),
+      );
+    } finally {
+      setCreatingPasskey(false);
+    }
+  }
+
   async function handleClaim() {
-    if (!isValidAddress) {
+    if (!canClaim) {
       // Wallet address fails client-side validation (§6 `invalid_wallet_address`).
       analytics.errorDisplayed({
         journey: 'recipient',
@@ -223,9 +319,13 @@ function AvailablePanel({
 
     setClaimError(null);
     attemptNumberRef.current += 1;
+    const targetAddress = isPasskeyDestination ? passkeyAddress : destinationAddress;
+    if (isPasskeyDestination && claimId) {
+      analytics.passkeyClaimSubmitted({ claimId, assetType: assetCode });
+    }
 
     try {
-      await onClaim?.(destinationAddress);
+      await onClaim?.(targetAddress);
       setDone(true);
     } catch (err) {
       if (err instanceof RateLimitError) {
@@ -299,36 +399,84 @@ function AvailablePanel({
           {claimError}
         </p>
       )}
-
-      <div>
-        <label
-          htmlFor="destination-address"
-          className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+      {passkeyError && (
+        <p
+          role="alert"
+          className="break-words rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
         >
-          Your Stellar wallet address
-        </label>
-        <input
-          id="destination-address"
-          type="text"
-          inputMode="text"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="G..."
-          value={destinationAddress}
-          onChange={(e) => setDestinationAddress(e.target.value.trim())}
-          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-        />
-        {destinationAddress.length > 0 && !isValidAddress && (
-          <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-            Enter a valid Stellar public key (starts with G, 56 characters).
+          {passkeyClaimErrorMessage(passkeyError)}
+        </p>
+      )}
+
+      {destinationKind === 'passkey' ? (
+        <div>
+          <p className="mb-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+            Your smart account address
           </p>
-        )}
-      </div>
+          <div className="flex items-start gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 dark:border-slate-600 dark:bg-slate-800">
+            <code className="min-w-0 flex-1 break-all font-mono text-xs text-slate-800 dark:text-slate-100">
+              {passkeyAddress}
+            </code>
+            <CopyAddressButton
+              address={passkeyAddress}
+              ariaLabel="Copy smart account address"
+            />
+          </div>
+        </div>
+      ) : (
+        <div>
+          <label
+            htmlFor="destination-address"
+            className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+          >
+            Your Stellar wallet address
+          </label>
+          <input
+            id="destination-address"
+            type="text"
+            inputMode="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="G..."
+            value={destinationAddress}
+            onChange={(e) => setDestinationAddress(e.target.value.trim())}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          {destinationAddress.length > 0 && !isValidAddress && (
+            <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+              Enter a valid Stellar public key (starts with G, 56 characters).
+            </p>
+          )}
+        </div>
+      )}
+
+      {passkeyEnabled && destinationKind === 'manual' && passkeyAvailable === true && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800">
+          <button
+            type="button"
+            onClick={handleCreatePasskey}
+            disabled={creatingPasskey || claiming}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            {creatingPasskey
+              ? 'Creating your smart account...'
+              : 'No wallet? Create one with a passkey'}
+          </button>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Uses a passkey on this device. No seed phrase needed.
+          </p>
+        </div>
+      )}
+      {passkeyEnabled && destinationKind === 'manual' && passkeyAvailable === false && (
+        <p role="note" className="text-xs text-slate-500 dark:text-slate-400">
+          Passkeys are not available in this browser. Use a Stellar wallet address instead.
+        </p>
+      )}
 
       <button
         type="button"
         onClick={handleClaim}
-        disabled={claiming || !isValidAddress}
+        disabled={claiming || creatingPasskey || !canClaim}
         className="w-full rounded-lg bg-green-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-green-700 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600"
       >
         {claiming ? 'Claiming…' : 'Claim now'}
@@ -386,15 +534,26 @@ function ProcessingPanel({ status, sweepNote }: { status: ClaimStatus; sweepNote
 
 function ClaimedPanel({
   claimId,
+  amountStroops,
   assetCode,
   sweepDestination,
   claimedByMe,
   sweepTxHash,
+  sweepAmountStroops,
 }: Pick<
   ClaimStatusCardProps,
-  'claimId' | 'assetCode' | 'sweepDestination' | 'claimedByMe' | 'sweepTxHash'
+  | 'claimId'
+  | 'amountStroops'
+  | 'assetCode'
+  | 'sweepDestination'
+  | 'claimedByMe'
+  | 'sweepTxHash'
+  | 'sweepAmountStroops'
 >) {
   const explorerUrl = explorerTxUrl(sweepTxHash);
+  const isPasskeyAccount = isSmartAccountAddress(sweepDestination);
+  const contractExplorerUrl = explorerContractUrl(sweepDestination);
+  const claimedAmount = sweepAmountStroops ?? amountStroops;
   // §5.4 Claim Success Viewed: fires once when this session's successful
   // claim result is displayed. Guarded by claimedByMe to avoid firing when
   // the panel shows because someone else already claimed.
@@ -431,13 +590,75 @@ function ClaimedPanel({
               ? 'The funds have been swept to your wallet.'
               : 'These funds have been transferred to the recipient\u2019s wallet. Each claim link can only be used once.'}
           </p>
-          {sweepDestination && (
+          {sweepDestination && !isPasskeyAccount && (
             <p className="mt-1 break-all font-mono text-[10px] text-blue-600 dark:text-blue-300">
               {sweepDestination}
             </p>
           )}
+          {isPasskeyAccount && sweepDestination && (
+            <div className="mt-2 space-y-1">
+              <p className="text-xs text-blue-700 dark:text-blue-200">Smart account address</p>
+              <div className="flex items-start gap-2">
+                <p className="min-w-0 flex-1 break-all font-mono text-[10px] text-blue-600 dark:text-blue-300">
+                  {sweepDestination}
+                </p>
+                <CopyAddressButton
+                  address={sweepDestination}
+                  ariaLabel="Copy smart account address"
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {isPasskeyAccount && (
+        <p className="text-sm text-slate-700 dark:text-slate-300">
+          Amount claimed:{' '}
+          <span className="font-semibold text-slate-900 dark:text-slate-100">
+            {claimedAmount ? stroopsToDisplay(claimedAmount, assetCode) : `N/A ${assetCode}`}
+          </span>
+        </p>
+      )}
+
+      {claimedByMe && claimId && isPasskeyAccount && contractExplorerUrl && (
+        <a
+          href={contractExplorerUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() =>
+            analytics.explorerLinkClicked({
+              journey: 'recipient',
+              claimId,
+              sourceScreen: 'claim_success',
+            })
+          }
+          className="block text-center text-xs text-blue-600 underline underline-offset-2 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-100"
+        >
+          View smart account on Stellar Explorer ↗
+        </a>
+      )}
+
+      {isPasskeyAccount && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+          <p className="font-semibold text-slate-800 dark:text-slate-100">
+            About your smart account
+          </p>
+          <p className="mt-1">
+            Your passkey protects this account. Keep access to the passkey on this device or in
+            your password manager, because anyone with it can approve transactions. Bridgelet
+            cannot recover your passkey for you.
+          </p>
+          <p className="mt-1">
+            This smart account is testnet and unaudited software. Do not use it for funds you
+            cannot afford to lose.
+          </p>
+          <p className="mt-1">
+            Adding another signer or recovering with a different passkey is not available in this
+            claim flow yet.
+          </p>
+        </div>
+      )}
 
       {claimedByMe && claimId && explorerUrl && (
         <div className="space-y-2">
@@ -593,6 +814,7 @@ export function ClaimStatusCard({
   claimedByMe,
   sweepDestination,
   sweepTxHash,
+  sweepAmountStroops,
 }: ClaimStatusCardProps) {
   return (
     <article
@@ -631,10 +853,12 @@ export function ClaimStatusCard({
       {status === AccountStatus.CLAIMED && (
         <ClaimedPanel
           claimId={claimId}
+          amountStroops={amountStroops}
           assetCode={assetCode}
           claimedByMe={claimedByMe}
           sweepDestination={sweepDestination}
           sweepTxHash={sweepTxHash}
+          sweepAmountStroops={sweepAmountStroops}
         />
       )}
       {status === AccountStatus.EXPIRED && (

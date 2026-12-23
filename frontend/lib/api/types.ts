@@ -61,6 +61,21 @@ export interface RedeemClaimResponse {
   error?: string;
 }
 
+/** Payload produced by the smart-account kit for sponsored deployment. */
+export interface SmartAccountRelayerPayload {
+  func: string;
+  auth: string[];
+}
+
+/** Response from POST /claims/smart-account/relay. */
+export interface SmartAccountRelayResponse {
+  success: boolean;
+  transactionId?: string;
+  txHash?: string;
+  status?: string;
+  message?: string;
+}
+
 /**
  * Mirrors bridgelet-sdk's `AccountResponseDto`
  * (src/modules/accounts/dto/account-response.dto.ts), with Date fields

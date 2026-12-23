@@ -60,6 +60,7 @@ describe('next.config.js: security headers', () => {
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy).toContain('connect-src');
     expect(policy).toContain('https://api.coingecko.com');
+    expect(policy).toContain('https://soroban-testnet.stellar.org');
 
     const enforcingCsp = headerRules.some((rule) =>
       rule.headers.some((h) => h.key.toLowerCase() === 'content-security-policy'),

@@ -3,6 +3,13 @@ type PublicEnv = {
   NEXT_PUBLIC_API_BASE_URL: string | undefined;
   NEXT_PUBLIC_CRYPTO_NETWORK: string | undefined;
   NEXT_PUBLIC_SUPPORT_EMAIL: string | undefined;
+  NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED: boolean;
+  NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL: string | undefined;
+  NEXT_PUBLIC_SMART_ACCOUNT_NETWORK_PASSPHRASE: string | undefined;
+  NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH: string | undefined;
+  NEXT_PUBLIC_SMART_ACCOUNT_WEBAUTHN_VERIFIER_ADDRESS: string | undefined;
+  NEXT_PUBLIC_SMART_ACCOUNT_RP_ID: string | undefined;
+  NEXT_PUBLIC_SMART_ACCOUNT_RP_NAME: string | undefined;
 };
 
 type HeaderReader = {
@@ -23,6 +30,11 @@ type AppUrlResolution = {
 function readPublicEnv(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
+}
+
+function readPublicFlag(value: string | undefined): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
 }
 
 function normalizeHttpUrl(value: string | null | undefined): string | undefined {
@@ -129,6 +141,27 @@ export const publicEnv: PublicEnv = {
   NEXT_PUBLIC_API_BASE_URL: readPublicEnv(process.env.NEXT_PUBLIC_API_BASE_URL),
   NEXT_PUBLIC_CRYPTO_NETWORK: readPublicEnv(process.env.NEXT_PUBLIC_CRYPTO_NETWORK),
   NEXT_PUBLIC_SUPPORT_EMAIL: readPublicEnv(process.env.NEXT_PUBLIC_SUPPORT_EMAIL),
+  NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED: readPublicFlag(
+    process.env.NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED,
+  ),
+  NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL: readPublicEnv(
+    process.env.NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL,
+  ),
+  NEXT_PUBLIC_SMART_ACCOUNT_NETWORK_PASSPHRASE: readPublicEnv(
+    process.env.NEXT_PUBLIC_SMART_ACCOUNT_NETWORK_PASSPHRASE,
+  ),
+  NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH: readPublicEnv(
+    process.env.NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH,
+  ),
+  NEXT_PUBLIC_SMART_ACCOUNT_WEBAUTHN_VERIFIER_ADDRESS: readPublicEnv(
+    process.env.NEXT_PUBLIC_SMART_ACCOUNT_WEBAUTHN_VERIFIER_ADDRESS,
+  ),
+  NEXT_PUBLIC_SMART_ACCOUNT_RP_ID: readPublicEnv(
+    process.env.NEXT_PUBLIC_SMART_ACCOUNT_RP_ID,
+  ),
+  NEXT_PUBLIC_SMART_ACCOUNT_RP_NAME: readPublicEnv(
+    process.env.NEXT_PUBLIC_SMART_ACCOUNT_RP_NAME,
+  ),
 };
 
 export { normalizeHttpUrl as normalizeAppUrl };
