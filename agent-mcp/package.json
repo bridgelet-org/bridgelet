@@ -1,0 +1,30 @@
+{
+  "name": "bridgelet-agent-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bridgelet MCP server for AI-agent payments",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@stellar/stellar-sdk": "17.5.0",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "axios": "1.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.9",
+    "typescript": "5.8.3",
+    "vitest": "4.1.12"
+  }
+}

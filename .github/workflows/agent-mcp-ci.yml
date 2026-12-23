@@ -1,0 +1,54 @@
+name: Agent MCP CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'agent-mcp/**'
+      - '.github/workflows/agent-mcp-ci.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'agent-mcp/**'
+      - '.github/workflows/agent-mcp-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-mcp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Type-check, test, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: agent-mcp
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: agent-mcp/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript type-check
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build server
+        run: npm run build
