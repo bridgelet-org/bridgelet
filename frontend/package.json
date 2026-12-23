@@ -14,12 +14,13 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^16.0.1",
+    "@stellar/stellar-sdk": "^17.5.0",
     "@stellar/varial-sdk": "^7.0.0",
     "next": "^16.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "resend": "^6.16.0"
+    "resend": "^6.16.0",
+    "smart-account-kit": "0.11.1"
   },
   "devDependencies": {
     "@lhci/cli": "^0.15.1",

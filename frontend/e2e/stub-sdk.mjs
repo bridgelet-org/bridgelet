@@ -11,6 +11,7 @@
  *     GET  /accounts/:id    → account status
  *     POST /claims/verify   → 200 / 400 / 401 / 404 / 409 (token-driven)
  *     POST /claims/redeem   → 200 success or 500 SWEEP_CONTRACT_FAILED
+ *     POST /claims/smart-account/relay → 201 sponsorship (func/auth validated)
  *
  *   Horizon (browser → NEXT_PUBLIC_HORIZON_URL)
  *     GET  /accounts/:id    → loadAccount (native balance + sequence)
@@ -268,8 +269,47 @@ const server = createServer(async (req, res) => {
     json(res, result.status, result.body);
     return;
   }
+  if (path === '/claims/smart-account/relay' && method === 'POST') {
+    const body = await readBody(req);
+    const claimToken = String(body.claimToken || '');
+    if (claimToken.includes('relay-rate')) {
+      res.writeHead(429, {
+        'Content-Type': 'application/json',
+        'Retry-After': '30',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(JSON.stringify(errorBody('RATE_LIMITED', 'Too many relay attempts.')));
+      return;
+    }
+    if (claimToken.includes('relay-refused')) {
+      json(res, 400, errorBody('SPONSORSHIP_REFUSED', 'Sponsorship was refused.'));
+      return;
+    }
+    if (
+      typeof body.func !== 'string' ||
+      body.func.length === 0 ||
+      !Array.isArray(body.auth) ||
+      body.auth.length === 0
+    ) {
+      json(res, 400, errorBody('INVALID_DEPLOYMENT', 'func and auth are required.'));
+      return;
+    }
+    json(res, 201, {
+      success: true,
+      transactionId: 'stub-relay-transaction',
+      txHash: 'ab'.repeat(32),
+      status: 'submitted',
+      message: 'Smart account deployment submitted.',
+    });
+    return;
+  }
   if (path === '/claims/redeem' && method === 'POST') {
     const body = await readBody(req);
+    const destination = String(body.destinationAddress || '');
+    if (destination && !/^[GC][A-Z2-7]{55}$/.test(destination)) {
+      json(res, 400, errorBody('INVALID_DESTINATION', 'Destination address is invalid.'));
+      return;
+    }
     const result = handleClaimRedeem(String(body.claimToken || ''));
     json(res, result.status, result.body);
     return;

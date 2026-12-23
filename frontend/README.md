@@ -157,6 +157,44 @@ that is expected to 404 before falling back to backend signing.
   `app/api/accounts/prepare/route.ts`) is kept for the SDK follow-up described
   in [`docs/experiments/varial-sender-signing.md`](../docs/experiments/varial-sender-signing.md).
 
+## Passkey smart-account claims (off by default)
+
+`NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED=true` adds a second option to an available
+claim: "No wallet? Create one with a passkey". With the flag unset or false,
+the claim page behaves exactly as before. When enabled, the following public
+kit settings are required; if any are missing or malformed the option is hidden
+and a note tells the recipient to use a Stellar wallet address instead.
+
+- `NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL`: HTTPS Soroban RPC URL (`smart-account-kit` rejects plain HTTP).
+- `NEXT_PUBLIC_SMART_ACCOUNT_NETWORK_PASSPHRASE`: Stellar network passphrase.
+- `NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH`: 64-character hex smart-account WASM hash.
+- `NEXT_PUBLIC_SMART_ACCOUNT_WEBAUTHN_VERIFIER_ADDRESS`: `C...` verifier contract.
+- `NEXT_PUBLIC_SMART_ACCOUNT_RP_ID` / `NEXT_PUBLIC_SMART_ACCOUNT_RP_NAME`:
+  optional WebAuthn relying-party overrides.
+
+The flow asks the browser for a platform passkey, creates the smart account
+locally with `smart-account-kit`, asks the backend to sponsor deployment via
+`POST /claims/smart-account/relay`, then redeems the claim to the resulting
+`C...` smart-account address. The claim token, passkey credential, and address
+are never written to `localStorage` or `sessionStorage`.
+
+`IndexedDBStorage` from `smart-account-kit` stores the kit's own records in the
+`smart-account-kit` IndexedDB database:
+
+- `credentials`: the credential ID (base64url), public key bytes, associated
+  smart-account contract ID, optional nickname, timestamps, optional passkey
+  transport/backup metadata (`transports`, `deviceType`, `backedUp`,
+  `isPrimary`), context rule ID when known, and deployment status/provenance
+  fields (deployment error, transaction hashes, ledger, WASM hash, birth
+  constructor-args hash, association flag).
+- `session`: the most recently connected wallet's contract ID, credential ID,
+  and connection/expiry timestamps.
+
+The browser/password manager holds the private passkey; Bridgelet never sees or
+stores a seed phrase, and adding another signer or recovering with a different
+passkey is not available in this claim flow yet. Smart-account usage shown in
+this app is testnet and unaudited.
+
 ## Quality checks
 
 - Type-check only:

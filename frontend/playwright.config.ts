@@ -81,6 +81,18 @@ export default defineConfig({
         NEXT_PUBLIC_ENABLE_VARIAL_SENDER_SIGNING: 'false',
         // Never fetch a live CoinGecko rate during the suite.
         NEXT_PUBLIC_SUPPORT_EMAIL: 'support@example.com',
+        // Passkey claim flow (issues #1354-#1356) never uses live Soroban
+        // testnet. The passkey spec intercepts Soroban RPC and records the
+        // relay payload through the local stub.
+        NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED: 'true',
+        // Soroban RPC must be HTTPS for smart-account-kit; Playwright intercepts
+        // this origin in the passkey spec so no test ever reaches testnet.
+        NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL: 'https://soroban-testnet.stellar.org',
+        NEXT_PUBLIC_SMART_ACCOUNT_NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
+        NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH:
+          'c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1',
+        NEXT_PUBLIC_SMART_ACCOUNT_WEBAUTHN_VERIFIER_ADDRESS:
+          'CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F',
       },
     },
   ],
