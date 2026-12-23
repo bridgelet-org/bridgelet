@@ -1,5 +1,10 @@
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
-import type { RedeemClaimResponse, VerifyClaimResponse } from '@/lib/api/types';
+import type {
+  RedeemClaimResponse,
+  SmartAccountRelayerPayload,
+  SmartAccountRelayResponse,
+  VerifyClaimResponse,
+} from '@/lib/api/types';
 
 export interface BridgeletClientOptions {
   /** Base URL of the bridgelet-sdk backend. Empty string resolves relative to the app origin. */
@@ -148,6 +153,31 @@ export class BridgeletClient {
       method: 'POST',
       body: JSON.stringify({ claimToken }),
     });
+  }
+
+  /**
+   * Ask the backend to sponsor a passkey smart-account deployment.
+   *
+   * No automatic retries: only one sponsorship is allowed per claim, so a
+   * timed-out request may already have been accepted and must surface to the
+   * recipient rather than be retried silently.
+   */
+  relaySmartAccountDeployment(
+    claimToken: string,
+    payload: SmartAccountRelayerPayload,
+  ): Promise<SmartAccountRelayResponse> {
+    return this.request<SmartAccountRelayResponse>(
+      '/claims/smart-account/relay',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          claimToken,
+          func: payload.func,
+          auth: payload.auth,
+        }),
+      },
+      { maxRetries: 0, timeoutMs: 60_000 },
+    );
   }
 
   /**

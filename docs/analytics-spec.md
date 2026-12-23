@@ -503,6 +503,32 @@ Fired when the recipient clicks "Claim Now". Fires before the sweep is executed.
 
 ---
 
+#### `passkey_account_created`
+
+Fired after a passkey smart account has been deployed through sponsored relay.
+Contains no address, credential, or other passkey data.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `journey` | string | `"recipient"` |
+| `claim_id` | string | |
+| `asset_type` | string | |
+
+---
+
+#### `passkey_claim_submitted`
+
+Fired when the recipient submits a claim to a passkey smart-account destination.
+Contains no address or credential data.
+
+| Property | Type | Value / Description |
+|----------|------|---------------------|
+| `journey` | string | `"recipient"` |
+| `claim_id` | string | |
+| `asset_type` | string | |
+
+---
+
 #### `Claim Succeeded`
 
 Fired when the sweep transaction is confirmed on-chain. This is the primary conversion event for the recipient journey.

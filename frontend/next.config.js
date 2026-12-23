@@ -22,6 +22,8 @@ const connectSources = [
       'https://horizon.stellar.org',
       envOrigin(process.env.NEXT_PUBLIC_API_BASE_URL),
       envOrigin(process.env.NEXT_PUBLIC_HORIZON_URL),
+      envOrigin(process.env.NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL) ??
+        'https://soroban-testnet.stellar.org',
     ].filter(Boolean),
   ),
 ];
