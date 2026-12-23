@@ -29,14 +29,14 @@ jobs:
 
           # Frontend event names are string literals in the ClaimEvent union.
           awk '/type ClaimEvent =/{flag=1} flag{print} flag && /;$/{exit}' frontend/lib/analytics.ts \
-            | grep -oE "'[A-Za-z0-9 ]+'" \
+            | grep -oE "'[A-Za-z0-9 _-]+'" \
             | tr -d "'" \
             >> /tmp/code_events.txt
 
           # Mobile event names are the `name:` discriminator values.
           awk '/export type AnalyticsEvent =/{flag=1} flag{print} flag && /^};/{exit}' mobile/app/src/analytics/analytics.ts \
-            | grep -oE 'name: *"[A-Za-z0-9 ]+"' \
-            | sed -E 's/name: *"([A-Za-z0-9 ]+)"/\1/' \
+            | grep -oE 'name: *"[A-Za-z0-9 _-]+"' \
+            | sed -E 's/name: *"([A-Za-z0-9 _-]+)"/\1/' \
             >> /tmp/code_events.txt
 
           sort -u /tmp/spec_events.txt > /tmp/spec.txt
