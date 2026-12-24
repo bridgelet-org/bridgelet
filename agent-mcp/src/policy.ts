@@ -5,6 +5,11 @@ export interface AssetLimits {
   dailyBudget: bigint;
 }
 
+export interface ToolRateLimit {
+  maxCalls: number;
+  windowMs: number;
+}
+
 export type RecipientRule =
   | { kind: 'email'; value: string }
   | { kind: 'domain'; value: string };
@@ -15,7 +20,21 @@ export interface Policy {
   defaultExpiryHours: number;
   allowedRecipients: readonly RecipientRule[];
   approvalThresholds: ReadonlyMap<string, bigint>;
+  rateLimits: ReadonlyMap<string, ToolRateLimit>;
 }
+
+export const RATE_LIMITED_TOOLS = new Set([
+  'create_payment',
+  'get_payment_status',
+  'list_payments',
+  'get_budget',
+  'resend_claim_email',
+  'list_audit',
+]);
+
+const DEFAULT_RATE_LIMITS: readonly (readonly [string, ToolRateLimit])[] = [
+  ['create_payment', { maxCalls: 10, windowMs: 60 * 60 * 1000 }],
+];
 
 export class PolicyError extends Error {
   constructor(message: string) {
@@ -98,6 +117,59 @@ function parseRecipientRule(raw: string): RecipientRule {
     throw new PolicyError(`allowedRecipients entry "${raw}" is invalid`);
   }
   return { kind: 'domain', value };
+}
+
+function parseRateLimits(raw: unknown): Map<string, ToolRateLimit> {
+  if (raw === undefined) {
+    return new Map(DEFAULT_RATE_LIMITS.map(([tool, limit]) => [tool, { ...limit }]));
+  }
+  if (!isRecord(raw)) {
+    throw new PolicyError('rateLimits must be an object keyed by tool name');
+  }
+  const result = new Map<string, ToolRateLimit>();
+  for (const [tool, rawLimit] of Object.entries(raw)) {
+    if (!RATE_LIMITED_TOOLS.has(tool)) {
+      throw new PolicyError(`rateLimits.${tool} is not a supported tool`);
+    }
+    if (typeof rawLimit === 'number') {
+      if (!Number.isSafeInteger(rawLimit) || rawLimit < 1) {
+        throw new PolicyError(
+          `rateLimits.${tool} must be a positive integer or an object`,
+        );
+      }
+      result.set(tool, { maxCalls: rawLimit, windowMs: 60 * 60 * 1000 });
+      continue;
+    }
+    if (!isRecord(rawLimit)) {
+      throw new PolicyError(`rateLimits.${tool} must be an object`);
+    }
+    const maxCalls =
+      rawLimit['maxCalls'] ??
+      rawLimit['maxPerHour'] ??
+      rawLimit['limit'] ??
+      rawLimit['max'];
+    const windowMs = rawLimit['windowMs'] ?? 60 * 60 * 1000;
+    if (
+      typeof maxCalls !== 'number' ||
+      !Number.isSafeInteger(maxCalls) ||
+      maxCalls < 1
+    ) {
+      throw new PolicyError(
+        `rateLimits.${tool}.maxCalls must be a positive integer`,
+      );
+    }
+    if (
+      typeof windowMs !== 'number' ||
+      !Number.isSafeInteger(windowMs) ||
+      windowMs < 1
+    ) {
+      throw new PolicyError(
+        `rateLimits.${tool}.windowMs must be a positive integer`,
+      );
+    }
+    result.set(tool, { maxCalls, windowMs });
+  }
+  return result;
 }
 
 export function parsePolicy(raw: unknown): Policy {
@@ -188,6 +260,15 @@ export function parsePolicy(raw: unknown): Policy {
     raw['requireApprovalAbove'] === undefined
       ? new Map<string, bigint>()
       : readAmountMap(raw['requireApprovalAbove'], 'requireApprovalAbove');
+  const rawRateLimits =
+    raw['rateLimits'] !== undefined
+      ? raw['rateLimits']
+      : raw['rateLimit'] !== undefined
+        ? raw['rateLimit']
+        : raw['maxPaymentsPerHour'] !== undefined
+          ? { create_payment: raw['maxPaymentsPerHour'] }
+          : undefined;
+  const rateLimits = parseRateLimits(rawRateLimits);
 
   return {
     assets,
@@ -195,6 +276,7 @@ export function parsePolicy(raw: unknown): Policy {
     defaultExpiryHours,
     allowedRecipients,
     approvalThresholds,
+    rateLimits,
   };
 }
 

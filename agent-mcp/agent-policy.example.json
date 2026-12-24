@@ -14,5 +14,8 @@
   "requireApprovalAbove": {
     "XLM": "4",
     "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5": "8"
+  },
+  "rateLimits": {
+    "create_payment": { "maxCalls": 10, "windowMs": 3600000 }
   }
 }

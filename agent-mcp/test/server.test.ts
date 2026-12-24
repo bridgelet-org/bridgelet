@@ -1,6 +1,10 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuditLog } from '../src/audit.js';
 import { BridgeletApiError } from '../src/bridgelet-client.js';
 import { Redactor, type RedactionAuditEvent } from '../src/redact.js';
 import { createAgentServer } from '../src/server.js';
@@ -13,6 +17,7 @@ const JWT =
   'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZ2VudCJ9.signature';
 
 const clients: Client[] = [];
+const tempDirs: string[] = [];
 
 async function connect(
   service: Record<string, unknown>,
@@ -34,6 +39,9 @@ async function connect(
 
 afterEach(async () => {
   await Promise.all(clients.splice(0).map((client) => client.close()));
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function toolText(result: {
@@ -46,19 +54,21 @@ function toolText(result: {
 }
 
 describe('MCP tool registration and validation', () => {
-  it('registers the five agent tools', async () => {
+  it('registers the six agent tools', async () => {
     const client = await connect({
       createPayment: vi.fn(),
       getPaymentStatus: vi.fn(),
       listPayments: vi.fn(),
       getBudget: vi.fn(),
       resendClaimEmail: vi.fn(),
+      listAudit: vi.fn(),
     });
     const result = await client.listTools();
     expect(result.tools.map((tool) => tool.name).sort()).toEqual([
       'create_payment',
       'get_budget',
       'get_payment_status',
+      'list_audit',
       'list_payments',
       'resend_claim_email',
     ]);
@@ -157,6 +167,80 @@ describe('MCP tool registration and validation', () => {
     })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
     expect(badLimit.isError).toBe(true);
     expect(toolText(badLimit)).toMatch(/validation|Invalid/i);
+  });
+
+  it('exposes list_audit with a bounded limit and delegates safely', async () => {
+    const listAudit = vi.fn(async () => ({
+      entries: [
+        {
+          time: '2026-12-23T12:00:00.000Z',
+          tool: 'create_payment',
+          decision: 'allowed',
+          reasonCode: 'ALLOWED',
+          recipientDomain: 'example.com',
+        },
+      ],
+      total: 1,
+      limit: 1,
+    }));
+    const client = await connect({
+      createPayment: vi.fn(),
+      getPaymentStatus: vi.fn(),
+      listPayments: vi.fn(),
+      getBudget: vi.fn(),
+      resendClaimEmail: vi.fn(),
+      listAudit,
+    });
+
+    const result = await client.callTool({
+      name: 'list_audit',
+      arguments: { limit: 1 },
+    });
+    const text = toolText(result as { content: Array<{ type: string; text?: string }> });
+    expect(listAudit).toHaveBeenCalledWith({ limit: 1 });
+    expect(JSON.parse(text)).toMatchObject({
+      total: 1,
+      limit: 1,
+      entries: [{ decision: 'allowed', recipientDomain: 'example.com' }],
+    });
+
+    const invalid = (await client.callTool({
+      name: 'list_audit',
+      arguments: { limit: 101 },
+    })) as { isError?: boolean };
+    expect(invalid.isError).toBe(true);
+  });
+
+  it('audits protocol-level validation refusals as INVALID_INPUT', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mcp-server-audit-'));
+    tempDirs.push(dir);
+    const audit = new AuditLog(dir);
+    const client = await connect({
+      createPayment: vi.fn(),
+      getPaymentStatus: vi.fn(),
+      listPayments: vi.fn(),
+      getBudget: vi.fn(),
+      resendClaimEmail: vi.fn(),
+      listAudit: vi.fn(),
+      getAuditLog: () => audit,
+    });
+
+    const result = (await client.callTool({
+      name: 'create_payment',
+      arguments: {
+        amount: 'not-an-amount',
+        asset: 'XLM',
+        recipient_email: 'recipient@example.com',
+      },
+    })) as { isError?: boolean };
+    expect(result.isError).toBe(true);
+    expect(audit.list(10).entries).toEqual([
+      expect.objectContaining({
+        tool: 'create_payment',
+        decision: 'refused',
+        reasonCode: 'INVALID_INPUT',
+      }),
+    ]);
   });
 });
 
