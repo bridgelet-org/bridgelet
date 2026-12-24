@@ -88,4 +88,69 @@ describe('redaction audit log', () => {
     const safe = redactor.redactText(`link=${url} and ${JWT}`);
     expect(safe).toBe('link=[redacted] and [redacted]');
   });
+
+  it('records sanitized decision entries and lists the newest requested limit', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mcp-audit-'));
+    tempDirs.push(dir);
+    const audit = new AuditLog(dir);
+    audit.recordDecision({
+      tool: 'create_payment',
+      decision: 'refused',
+      reasonCode: 'PER_PAYMENT_LIMIT',
+      amount: '6',
+      asset: 'XLM',
+      recipientDomain: 'example.com',
+      requestId: 'req-123',
+      accountId: 'acc-123',
+    });
+    audit.recordDecision({
+      tool: 'create_payment',
+      decision: 'allowed',
+      reasonCode: 'ALLOWED',
+      amount: CANARY_SECRET,
+      asset: `XLM ${CLAIM_URL}`,
+      recipientDomain: 'full@example.com',
+      requestId: 'bad id with spaces',
+    });
+    audit.recordRedaction({
+      tool: 'create_payment',
+      phase: 'result',
+      hits: 1,
+      categories: ['claim_url'],
+    });
+
+    const all = audit.list(100);
+    expect(all.total).toBe(3);
+    expect(all.entries[0]).toMatchObject({
+      tool: 'create_payment',
+      decision: 'refused',
+      reasonCode: 'PER_PAYMENT_LIMIT',
+      amount: '6',
+      asset: 'XLM',
+      recipientDomain: 'example.com',
+      requestId: 'req-123',
+      accountId: 'acc-123',
+    });
+    expect(all.entries[1]).toMatchObject({
+      tool: 'create_payment',
+      decision: 'allowed',
+      reasonCode: 'ALLOWED',
+    });
+    expect(all.entries[1]).not.toHaveProperty('amount');
+    expect(all.entries[1]).not.toHaveProperty('asset');
+    expect(all.entries[1]).not.toHaveProperty('recipientDomain');
+    expect(all.entries[1]).not.toHaveProperty('requestId');
+    expect(all.entries[2]).toMatchObject({
+      event: 'redaction',
+      decision: 'redacted',
+      reasonCode: 'REDACTION_APPLIED',
+    });
+    expect(audit.list(1).entries).toHaveLength(1);
+
+    const serialized = JSON.stringify(all.entries);
+    expect(serialized).not.toContain(CANARY_SECRET);
+    expect(serialized).not.toContain(CLAIM_URL);
+    expect(serialized).not.toContain('full@example.com');
+    expect(serialized).not.toContain('bad id with spaces');
+  });
 });
