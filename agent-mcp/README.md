@@ -93,6 +93,21 @@ This is a hackathon/testnet implementation, not an audited production custody sy
 
 5. Create a policy file outside the repository (see [Policy file](#policy-file)). Use an absolute path in `AGENT_POLICY_FILE`.
 
+- In powershell run these commands:
+```sh
+mkdir \absolute\path\to\agent-config\state
+copy agent-policy.example.json C:\hp\web3\agent-config\policy.json
+notepad \absolute\path\to\agent-config\policy.json
+```
+
+- In bash:
+```sh
+mkdir -p /absolute/path/to/agent-config/state
+cp agent-policy.example.json /absolute/path/to/agent-config/policy.json
+notepad /absolute/path/to/agent-config/policy.json
+```
+- In Notepad, change allowedRecipients to your test email, for example ["you@gmail.com"], then save.
+
 6. Put the required variables in your MCP client configuration (see [MCP client configuration](#mcp-client-configuration)) and restart the client. `BRIDGELET_NETWORK` must match the network the SDK and agent key use. **No `.env` file is loaded automatically**; `.env.example` is only a template. Environment variables supplied by the MCP client are the normal deployment path.
 
 7. Smoke-test in the client: call `get_budget`, then `create_payment` with a small amount to an allowlisted recipient. Check the recipient inbox and the audit trail with `list_audit`.
@@ -165,6 +180,15 @@ Build first, then start the server with `node` directly. MCP stdio reserves stdo
 ### Claude Desktop
 
 Merge this into `claude_desktop_config.json` and restart Claude Desktop:
+
+You can open the config file directly instead. Press Win + R, paste this and press Enter:
+```bash
+notepad %APPDATA%\Claude\claude_desktop_config.json
+```
+
+If Notepad asks to create a new file, click Yes. Paste in the JSON from above, add your full secret, and save. If the file already has content, keep it and add the mcpServers section inside the outer braces.
+
+Then quit Claude from the system tray (right-click → Quit) and reopen it.
 
 ```json
 {
