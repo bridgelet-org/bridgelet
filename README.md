@@ -8,7 +8,7 @@
 
 Bridgelet is an open-source infrastructure SDK that enables organizations to send payments to recipients who don't have crypto wallets yet. It creates secure, single-use Stellar accounts that automatically bridge recipients into permanent wallets when they claim funds.
 
-Bridgelet reduces wallet friction in mass payment scenarios such as payro;;, aid disbursements, airdrops, and remittances without erequiring recipients to understand seed phrases or Steller concepts upfront.
+Bridgelet reduces wallet friction in mass payment scenarios such as payroll, aid disbursements, airdrops, and remittances without requiring recipients to understand seed phrases or Stellar concepts upfront.
 
 Bridgelet is designed as infrastructure, not an end-user wallet or disbursement platform. It can operate as a standalone or integrated with systems like the Stellar Disbursement Platform (SDP)
 
@@ -23,6 +23,25 @@ Bridgelet is designed as infrastructure, not an end-user wallet or disbursement 
 - ✅ Automatic sweep to permanent wallets
 - ✅ Time-based expiration with fund recovery
 - ✅ Composable with existing payment platforms
+
+## Built during the hackathon
+
+The agent payments and passkey claim work was built during the hackathon. The MCP server lives in [`agent-mcp/`](./agent-mcp/README.md), with a six-step demo and recording plan in [`agent-mcp/DEMO.md`](./agent-mcp/DEMO.md). Contract IDs, example testnet transaction hashes, and the submission checklist are in [`docs/hackathon-submission.md`](./docs/hackathon-submission.md).
+
+| PR | Merged | What shipped |
+| --- | --- | --- |
+| [#1363](https://github.com/bridgelet-org/bridgelet/pull/1363) | 2026-12-23 | Passkey smart-account claim flow (opt-in, testnet). |
+| [#1364](https://github.com/bridgelet-org/bridgelet/pull/1364) | 2026-12-23 | Stdio MCP payment server: sign in, create and fund a payment, status/list/budget tools. |
+| [#1365](https://github.com/bridgelet-org/bridgelet/pull/1365) | 2026-12-24 | Human-owned spending policy with per-payment caps, rolling daily budgets, recipient allowlists, and out-of-band approvals. |
+| [#1366](https://github.com/bridgelet-org/bridgelet/pull/1366) | 2026-12-24 | Claim links stay server-side; server-side email delivery, rotation, and result/error redaction. |
+| [#1367](https://github.com/bridgelet-org/bridgelet/pull/1367) | 2026-12-24 | Append-only audit log and `list_audit`, pause/resume kill switch, persistent rate limits, and prompt-injection tests. |
+
+**Honest status:** this is a testnet, unaudited hackathon build, not production-ready custody or payment infrastructure.
+
+- The agent signs with a hot Stellar key supplied through its environment (no HSM/KMS), and the underlying sweep authorization is in development mode.
+- Bridgelet payouts remain **custodial**: the SDK/backend holds ephemeral account keys and executes the sweep/payout.
+- Agent limits, approvals, rate limits, pause, and audit are enforced **in the MCP server process, not on-chain**. Anyone who controls the host, policy file, state directory, or server code can change or bypass them.
+- The passkey smart-account claim flow is testnet-only and unaudited. Contract IDs and example transactions are recorded in the [submission checklist](./docs/hackathon-submission.md); re-check the `bridgelet-core` deployment record before relying on them.
 
 ## Architecture
 
@@ -48,6 +67,7 @@ bridgelet/
 │   ├── app/          # Expo router screens
 │   ├── services/     # Logger & storage services
 │   └── README.md     # Mobile app documentation
+├── agent-mcp/        # Standalone stdio MCP server for AI-agent payments
 └── docs/             # Technical specifications and guides
 ```
 
@@ -66,6 +86,9 @@ Comprehensive documentation is available in the [`/docs`](./docs) directory:
 | [🧪 Testing Guide](./TESTING.md)                                                                       | Testing strategy, Lighthouse CI, and guidelines  |
 | [🔗 Compatibility Matrix](./docs/compatibility.md)                                                     | Which frontend releases are verified against which bridgelet-sdk / bridgelet-core versions |
 | [🔐 Varial Sender Signing Experiment](./docs/experiments/varial-sender-signing.md)               | Client-side Varial signing for account creation |
+| [Agent MCP Server](./agent-mcp/README.md)                                                           | Security model, tools, testnet setup, and client config for AI-agent payments |
+| [Agent MCP Demo Script](./agent-mcp/DEMO.md)                                                        | Six-step demo prompts, recording plan, and pre-flight checklist |
+| [Hackathon Submission Checklist](./docs/hackathon-submission.md)                                    | Contract IDs, example testnet transaction hashes, and status/checklist |
 
 > **📌 Note:** If PDFs don't render in your browser, click the links above to download them directly, or see the [docs directory](./docs) for more information.
 
