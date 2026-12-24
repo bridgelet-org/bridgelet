@@ -9,6 +9,7 @@ import {
 } from './bridgelet-client.js';
 import { loadConfig, loadPolicyFile } from './config.js';
 import { EmailDelivery, NoneDelivery } from './delivery.js';
+import { PauseSwitch } from './pause.js';
 import { Redactor } from './redact.js';
 import { AgentService } from './service.js';
 import { createAgentServer } from './server.js';
@@ -26,6 +27,7 @@ export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
     const config = loadConfig(env);
     const policy = loadPolicyFile(config.policyFile);
     const audit = new AuditLog(config.stateDir);
+    const pauseSwitch = new PauseSwitch(config.stateDir);
     redactor = new Redactor({
       secrets,
       onAudit: (event) => audit.recordRedaction(event),
@@ -51,8 +53,10 @@ export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
       payments,
       delivery,
       stateDir: config.stateDir,
+      auditLog: audit,
+      pauseSwitch,
     });
-    const server = createAgentServer({ service, redactor });
+    const server = createAgentServer({ service, redactor, auditLog: audit });
     await server.connect(new StdioServerTransport());
   } catch (error) {
     const message =

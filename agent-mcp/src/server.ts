@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { parseAmountToStroops, parseAsset } from './amount.js';
+import type { AuditLog } from './audit.js';
 import { BridgeletApiError } from './bridgelet-client.js';
 import { Redactor } from './redact.js';
 import {
@@ -73,9 +74,16 @@ export const listPaymentsInputSchema = z
 
 export const getBudgetInputSchema = z.object({}).strict();
 
+export const listAuditInputSchema = z
+  .object({
+    limit: z.number().int().min(1).max(100).optional(),
+  })
+  .strict();
+
 export interface AgentServerOptions {
   service: AgentService;
   redactor: Redactor;
+  auditLog?: AuditLog;
 }
 
 function successResult(
@@ -142,27 +150,42 @@ function toolNameFromError(message: string): string {
   return match?.[1] ?? 'mcp';
 }
 
-function filterProtocolErrors(server: McpServer, redactor: Redactor): void {
+function filterProtocolErrors(
+  server: McpServer,
+  redactor: Redactor,
+  auditLog?: AuditLog,
+): void {
   const internal = server as unknown as {
     createToolError: (message: string) => CallToolResult;
   };
   const originalCreateToolError = internal.createToolError.bind(server);
-  internal.createToolError = (message: string) =>
-    originalCreateToolError(
+  internal.createToolError = (message: string) => {
+    auditLog?.recordDecision({
+      tool: toolNameFromError(message),
+      decision: 'refused',
+      reasonCode: 'INVALID_INPUT',
+    });
+    return originalCreateToolError(
       redactor.redactText(message, {
         tool: toolNameFromError(message),
         phase: 'error',
       }),
     );
+  };
 }
 
 export function createAgentServer(options: AgentServerOptions): McpServer {
   const { service, redactor } = options;
+  const auditLog =
+    options.auditLog ??
+    (typeof service.getAuditLog === 'function'
+      ? service.getAuditLog()
+      : undefined);
   const server = new McpServer({
     name: 'bridgelet-agent-mcp',
     version: '0.1.0',
   });
-  filterProtocolErrors(server, redactor);
+  filterProtocolErrors(server, redactor, auditLog);
 
   server.registerTool(
     'create_payment',
@@ -253,6 +276,24 @@ export function createAgentServer(options: AgentServerOptions): McpServer {
       invokeTool('resend_claim_email', redactor, () =>
         service.resendClaimEmail(args),
       ),
+  );
+
+  server.registerTool(
+    'list_audit',
+    {
+      title: 'List agent safety audit entries',
+      description:
+        'Return recent append-only safety audit entries for tool decisions and redaction events. Entries never contain secrets, claim links, or full email addresses.',
+      inputSchema: listAuditInputSchema,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (args) =>
+      invokeTool('list_audit', redactor, () => service.listAudit(args)),
   );
 
   return server;

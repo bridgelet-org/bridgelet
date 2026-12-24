@@ -288,4 +288,46 @@ describe('policy parsing', () => {
   ])('rejects malformed policy %#', (raw) => {
     expect(() => parsePolicy(raw)).toThrow(PolicyError);
   });
+
+  it('uses default rate limits and supports configured per-tool limits', () => {
+    const defaults = makePolicy();
+    expect(defaults.rateLimits.get('create_payment')).toEqual({
+      maxCalls: 10,
+      windowMs: 60 * 60 * 1000,
+    });
+
+    const configured = makePolicy({
+      rateLimits: {
+        create_payment: { maxCalls: 2, windowMs: 500 },
+        resend_claim_email: { maxPerHour: 4 },
+        list_payments: 7,
+      },
+    });
+    expect(configured.rateLimits.get('create_payment')).toEqual({
+      maxCalls: 2,
+      windowMs: 500,
+    });
+    expect(configured.rateLimits.get('resend_claim_email')).toEqual({
+      maxCalls: 4,
+      windowMs: 60 * 60 * 1000,
+    });
+    expect(configured.rateLimits.get('list_payments')).toEqual({
+      maxCalls: 7,
+      windowMs: 60 * 60 * 1000,
+    });
+
+    expect(makePolicy({ rateLimits: {} }).rateLimits.size).toBe(0);
+  });
+
+  it.each([
+    [],
+    { unknown_tool: 1 },
+    { create_payment: 0 },
+    { create_payment: { maxCalls: 0 } },
+    { create_payment: { maxCalls: 1.5 } },
+    { create_payment: { maxCalls: 2, windowMs: 0 } },
+    { create_payment: 'ten' },
+  ])('rejects malformed rate limits %#', (rateLimits) => {
+    expect(() => makePolicy({ rateLimits })).toThrow(PolicyError);
+  });
 });

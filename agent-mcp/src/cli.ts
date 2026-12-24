@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
+import { PauseSwitch } from './pause.js';
 import {
   AgentStateStore,
   DEFAULT_APPROVAL_TTL_MS,
@@ -55,8 +56,34 @@ export async function runCli(
   const stderr = options.io?.stderr ?? defaultIo.stderr;
   try {
     const [command, requestId, ...extra] = argv;
+    const usage =
+      'Usage: bridgelet-agent approve <request-id> | pause | resume';
+
+    if (command === 'pause' || command === 'resume') {
+      if (requestId !== undefined || extra.length > 0) {
+        stderr(usage);
+        return 1;
+      }
+      const stateDir = resolveStateDir(env);
+      const pauseSwitch = new PauseSwitch(stateDir, env);
+      if (command === 'pause') {
+        pauseSwitch.pause();
+        stdout('Agent paused. Payment tools are disabled until resumed.');
+      } else {
+        pauseSwitch.resume();
+        if (pauseSwitch.isPaused()) {
+          stdout(
+            'Pause flag removed, but AGENT_PAUSED is still active in the environment.',
+          );
+        } else {
+          stdout('Agent resumed. Payment tools are enabled.');
+        }
+      }
+      return 0;
+    }
+
     if (command !== 'approve' || !requestId || extra.length > 0) {
-      stderr('Usage: bridgelet-agent approve <request-id>');
+      stderr(usage);
       return 1;
     }
 

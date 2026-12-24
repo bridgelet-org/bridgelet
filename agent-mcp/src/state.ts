@@ -62,11 +62,17 @@ export interface DeliveryRecipientRecord {
   createdAt: number;
 }
 
+export interface RateLimitEventRecord {
+  tool: string;
+  at: number;
+}
+
 export interface AgentState {
   version: 1;
   reservations: ReservationRecord[];
   approvals: ApprovalRecord[];
   deliveryRecipients: DeliveryRecipientRecord[];
+  rateLimitEvents: RateLimitEventRecord[];
 }
 
 export interface PaymentRequestFingerprintInput {
@@ -78,7 +84,13 @@ export interface PaymentRequestFingerprintInput {
 }
 
 export function emptyAgentState(): AgentState {
-  return { version: 1, reservations: [], approvals: [], deliveryRecipients: [] };
+  return {
+    version: 1,
+    reservations: [],
+    approvals: [],
+    deliveryRecipients: [],
+    rateLimitEvents: [],
+  };
 }
 
 export function resolveStateDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -236,6 +248,18 @@ function parseDeliveryRecipient(raw: unknown): DeliveryRecipientRecord {
   };
 }
 
+function parseRateLimitEvent(raw: unknown): RateLimitEventRecord {
+  if (!isRecord(raw)) {
+    throw new StateError(
+      'Agent state is malformed: rate limit event must be an object',
+    );
+  }
+  return {
+    tool: readString(raw, 'tool'),
+    at: readFiniteNumber(raw, 'at'),
+  };
+}
+
 function parseAgentState(raw: unknown): AgentState {
   if (
     !isRecord(raw) ||
@@ -251,6 +275,12 @@ function parseAgentState(raw: unknown): AgentState {
       'Agent state is malformed: deliveryRecipients must be an array',
     );
   }
+  const rawRateLimitEvents = raw['rateLimitEvents'];
+  if (rawRateLimitEvents !== undefined && !Array.isArray(rawRateLimitEvents)) {
+    throw new StateError(
+      'Agent state is malformed: rateLimitEvents must be an array',
+    );
+  }
   return {
     version: 1,
     reservations: raw['reservations'].map(parseReservation),
@@ -259,6 +289,10 @@ function parseAgentState(raw: unknown): AgentState {
       rawRecipients === undefined
         ? []
         : rawRecipients.map(parseDeliveryRecipient),
+    rateLimitEvents:
+      rawRateLimitEvents === undefined
+        ? []
+        : rawRateLimitEvents.map(parseRateLimitEvent),
   };
 }
 
@@ -331,6 +365,26 @@ export class AgentStateStore {
         (entry) => entry.accountId === accountId,
       );
       return found ? { ...found } : null;
+    });
+  }
+
+  async consumeRateLimit(input: {
+    tool: string;
+    now: number;
+    maxCalls: number;
+    windowMs: number;
+  }): Promise<boolean> {
+    return this.transaction((state) => {
+      const cutoff = input.now - input.windowMs;
+      state.rateLimitEvents = state.rateLimitEvents.filter(
+        (event) => event.at > cutoff,
+      );
+      const recentCalls = state.rateLimitEvents.filter(
+        (event) => event.tool === input.tool,
+      ).length;
+      if (recentCalls >= input.maxCalls) return false;
+      state.rateLimitEvents.push({ tool: input.tool, at: input.now });
+      return true;
     });
   }
 
@@ -432,7 +486,8 @@ export class AgentStateStore {
         }
         return;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EACCES') {
           throw new StateError(
             `Unable to lock agent state directory ${this.stateDir}`,
           );

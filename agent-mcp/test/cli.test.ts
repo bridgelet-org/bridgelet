@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli.js';
+import { PauseSwitch } from '../src/pause.js';
 import {
   AgentStateStore,
   ApprovalRecord,
@@ -163,5 +164,48 @@ describe('bridgelet-agent CLI', () => {
     );
     expect(again.code).toBe(1);
     expect(again.stderr).toContain('expired');
+  });
+
+  it('pauses and resumes with a persistent state-directory flag', async () => {
+    const stateDir = tempStateDir();
+    const pause = await invoke(['pause'], { AGENT_STATE_DIR: stateDir });
+    expect(pause.code).toBe(0);
+    expect(pause.stdout).toContain('paused');
+    expect(new PauseSwitch(stateDir, {}).isPaused()).toBe(true);
+
+    const stillPaused = await invoke(['pause'], {
+      AGENT_STATE_DIR: stateDir,
+    });
+    expect(stillPaused.code).toBe(0);
+
+    const resume = await invoke(['resume'], { AGENT_STATE_DIR: stateDir });
+    expect(resume.code).toBe(0);
+    expect(resume.stdout).toContain('resumed');
+    expect(new PauseSwitch(stateDir, {}).isPaused()).toBe(false);
+
+    const missing = await invoke(['resume'], { AGENT_STATE_DIR: stateDir });
+    expect(missing.code).toBe(0);
+  });
+
+  it('honors AGENT_PAUSED and rejects extra pause arguments', async () => {
+    const stateDir = tempStateDir();
+    const envPaused = new PauseSwitch(stateDir, { AGENT_PAUSED: 'true' });
+    expect(envPaused.isPaused()).toBe(true);
+
+    await invoke(['pause'], { AGENT_STATE_DIR: stateDir });
+    const resume = await invoke(['resume'], {
+      AGENT_STATE_DIR: stateDir,
+      AGENT_PAUSED: 'true',
+    });
+    expect(resume.code).toBe(0);
+    expect(resume.stdout).toContain('AGENT_PAUSED');
+    expect(new PauseSwitch(stateDir, {}).isPaused()).toBe(false);
+
+    const extra = await invoke(['pause', 'unexpected'], {
+      AGENT_STATE_DIR: stateDir,
+    });
+    expect(extra.code).toBe(1);
+    expect(extra.stderr).toContain('Usage: bridgelet-agent approve');
+    expect(new PauseSwitch(stateDir, {}).isPaused()).toBe(false);
   });
 });

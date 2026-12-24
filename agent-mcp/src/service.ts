@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { formatStroops, parseAmountToStroops, parseAsset, parseDecimalToStroops } from './amount.js';
-import { BridgeletAccount, BridgeletClient, CreateAccountRequest } from './bridgelet-client.js';
+import { AuditLog } from './audit.js';
+import {
+  BridgeletAccount,
+  BridgeletApiError,
+  BridgeletClient,
+  CreateAccountRequest,
+} from './bridgelet-client.js';
 import { DeliveryAdapter } from './delivery.js';
+import { PauseSwitch } from './pause.js';
 import { evaluatePolicy, isRecipientAllowed, Policy, PolicyDecision } from './policy.js';
 import {
   AgentStateStore,
@@ -13,10 +20,11 @@ import {
   resolveStateDir,
   StoredPaymentRequest,
 } from './state.js';
-import { StellarPayments } from './stellar.js';
+import { StellarPaymentError, StellarPayments } from './stellar.js';
 
 export const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_LIST_LIMIT = 100;
 
 export class ToolError extends Error {
@@ -66,6 +74,10 @@ export interface ListPaymentsInput {
   limit?: number;
 }
 
+export interface ListAuditInput {
+  limit?: number;
+}
+
 export interface AgentServiceOptions {
   policy: Policy;
   walletAddress: string;
@@ -81,6 +93,8 @@ export interface AgentServiceOptions {
   delivery: DeliveryAdapter;
   stateDir?: string;
   stateStore?: AgentStateStore;
+  auditLog?: AuditLog;
+  pauseSwitch?: PauseSwitch;
   reservationTtlMs?: number;
   now?: () => number;
   newRequestId?: () => string;
@@ -109,6 +123,87 @@ function isoTimestamp(value: string): string {
   return date.toISOString();
 }
 
+interface ToolAuditDetails {
+  amount?: string;
+  asset?: string;
+  recipientDomain?: string;
+  requestId?: string;
+  accountId?: string;
+}
+
+const AUDIT_DOMAIN_PATTERN =
+  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const AUDIT_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function auditAmount(value: unknown): string | undefined {
+  return typeof value === 'string' && /^\d+(?:\.\d{1,7})?$/.test(value)
+    ? value
+    : undefined;
+}
+
+function auditAsset(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    return parseAsset(value).canonical;
+  } catch {
+    return undefined;
+  }
+}
+
+function auditIdentifier(value: unknown): string | undefined {
+  return typeof value === 'string' && AUDIT_IDENTIFIER_PATTERN.test(value)
+    ? value
+    : undefined;
+}
+
+function auditRecipientDomain(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  const at = normalized.lastIndexOf('@');
+  if (at < 0) return undefined;
+  const domain = normalized.slice(at + 1);
+  return AUDIT_DOMAIN_PATTERN.test(domain) ? domain : undefined;
+}
+
+function auditDetailsFromInput(input: unknown): ToolAuditDetails {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return {};
+  }
+  const record = input as Record<string, unknown>;
+  const amount = auditAmount(record['amount']);
+  const asset = auditAsset(record['asset']);
+  const recipientDomain = auditRecipientDomain(record['recipient_email']);
+  const accountId = auditIdentifier(record['accountId']);
+  return {
+    ...(amount !== undefined ? { amount } : {}),
+    ...(asset !== undefined ? { asset } : {}),
+    ...(recipientDomain !== undefined ? { recipientDomain } : {}),
+    ...(accountId !== undefined ? { accountId } : {}),
+  };
+}
+
+function mergeAuditResult(details: ToolAuditDetails, result: unknown): void {
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+    return;
+  }
+  const record = result as Record<string, unknown>;
+  details.amount ??= auditAmount(record['amount']);
+  details.asset ??= auditAsset(record['asset']);
+  details.accountId ??= auditIdentifier(record['accountId']);
+  details.requestId ??= auditIdentifier(record['requestId']);
+}
+
+function setAuditRecipient(details: ToolAuditDetails, email: string): void {
+  details.recipientDomain = auditRecipientDomain(email);
+}
+
+function auditReasonForError(error: unknown): string {
+  if (error instanceof ToolError) return error.code;
+  if (error instanceof BridgeletApiError) return 'SDK_ERROR';
+  if (error instanceof StellarPaymentError) return 'PAYMENT_FAILED';
+  return 'INTERNAL_ERROR';
+}
+
 export class AgentService {
   private readonly policy: Policy;
   private readonly walletAddress: string;
@@ -116,6 +211,8 @@ export class AgentService {
   private readonly payments: AgentServiceOptions['payments'];
   private readonly delivery: DeliveryAdapter;
   private readonly stateStore: AgentStateStore;
+  private readonly auditLog: AuditLog;
+  private readonly pauseSwitch: PauseSwitch;
   private readonly reservationTtlMs: number;
   private readonly now: () => number;
   private readonly newRequestId: () => string;
@@ -142,6 +239,9 @@ export class AgentService {
     this.stateStore =
       options.stateStore ??
       new AgentStateStore(options.stateDir ?? resolveStateDir());
+    this.auditLog = options.auditLog ?? new AuditLog(this.stateStore.directory);
+    this.pauseSwitch =
+      options.pauseSwitch ?? new PauseSwitch(this.stateStore.directory);
     this.reservationTtlMs = reservationTtlMs;
     this.now = options.now ?? Date.now;
     this.newRequestId = options.newRequestId ?? randomUUID;
@@ -149,8 +249,13 @@ export class AgentService {
     this.newApprovalId = options.newApprovalId ?? randomUUID;
   }
 
+  getAuditLog(): AuditLog {
+    return this.auditLog;
+  }
+
   async createPayment(input: CreatePaymentInput): Promise<Record<string, unknown>> {
-    let amountStroops: bigint;
+    return this.runAudited('create_payment', input, async (_details) => {
+      let amountStroops: bigint;
     let parsedAsset: ReturnType<typeof parseAsset>;
     try {
       amountStroops = parseAmountToStroops(input.amount);
@@ -175,6 +280,19 @@ export class AgentService {
         code: 'EXPIRY_TOO_LONG',
         message: `Expiry exceeds the policy maximum of ${this.policy.maxExpiryHours} hours`,
       });
+    }
+    if (
+      typeof input.recipient_email !== 'string' ||
+      input.recipient_email.length > 254 ||
+      !EMAIL_PATTERN.test(input.recipient_email)
+    ) {
+      throw new ToolError('INVALID_INPUT', 'recipient_email must be a valid email address');
+    }
+    if (
+      input.reason !== undefined &&
+      (typeof input.reason !== 'string' || input.reason.length > 500)
+    ) {
+      throw new ToolError('INVALID_INPUT', 'reason must be a string of at most 500 characters');
     }
 
     const requestFingerprint = paymentRequestFingerprint({
@@ -318,128 +436,219 @@ export class AgentService {
     } finally {
       await this.releaseBudget(reservation);
     }
+    });
   }
 
   async resendClaimEmail(
     input: ResendClaimEmailInput,
   ): Promise<Record<string, unknown>> {
-    if (!ACCOUNT_ID_PATTERN.test(input.accountId)) {
-      throw new ToolError('INVALID_INPUT', 'accountId is not a valid account identifier');
-    }
-    const recipient = await this.stateStore.getDeliveryRecipient(input.accountId);
-    if (!recipient) {
-      throw new ToolError(
-        'RECIPIENT_NOT_FOUND',
-        'No recipient email is recorded for this account; create the payment first',
-      );
-    }
-    if (!isRecipientAllowed(this.policy, recipient.recipientEmail)) {
-      throw new PolicyRefusalError({
-        allowed: false,
-        code: 'RECIPIENT_NOT_ALLOWED',
-        message:
-          this.policy.allowedRecipients.length === 0
-            ? 'No recipients are allowed by policy'
-            : 'Recipient is not allowed by policy',
-      });
-    }
+    return this.runAudited('resend_claim_email', input, async (details) => {
+      if (!ACCOUNT_ID_PATTERN.test(input.accountId)) {
+        throw new ToolError('INVALID_INPUT', 'accountId is not a valid account identifier');
+      }
+      const recipient = await this.stateStore.getDeliveryRecipient(input.accountId);
+      if (!recipient) {
+        throw new ToolError(
+          'RECIPIENT_NOT_FOUND',
+          'No recipient email is recorded for this account; create the payment first',
+        );
+      }
+      setAuditRecipient(details, recipient.recipientEmail);
+      details.amount ??= auditAmount(recipient.amount);
+      details.asset ??= auditAsset(recipient.assetCode);
+      if (!isRecipientAllowed(this.policy, recipient.recipientEmail)) {
+        throw new PolicyRefusalError({
+          allowed: false,
+          code: 'RECIPIENT_NOT_ALLOWED',
+          message:
+            this.policy.allowedRecipients.length === 0
+              ? 'No recipients are allowed by policy'
+              : 'Recipient is not allowed by policy',
+        });
+      }
 
-    const rotated = await this.client.rotateClaimLink(input.accountId);
-    if (!rotated.claimUrl) {
-      throw new ToolError(
-        'INVALID_RESPONSE',
-        'Bridgelet SDK did not return a claim URL for the new account',
-      );
-    }
-    const delivery = await this.delivery.deliver({
-      claimUrl: rotated.claimUrl,
-      recipientEmail: recipient.recipientEmail,
-      amount: recipient.amount,
-      assetCode: recipient.assetCode,
+      const rotated = await this.client.rotateClaimLink(input.accountId);
+      if (!rotated.claimUrl) {
+        throw new ToolError(
+          'INVALID_RESPONSE',
+          'Bridgelet SDK did not return a claim URL for the new account',
+        );
+      }
+      const delivery = await this.delivery.deliver({
+        claimUrl: rotated.claimUrl,
+        recipientEmail: recipient.recipientEmail,
+        amount: recipient.amount,
+        assetCode: recipient.assetCode,
+      });
+      return {
+        accountId: input.accountId,
+        delivery: delivery.status,
+        ...(delivery.status === 'failed' && delivery.reason
+          ? { deliveryReason: delivery.reason }
+          : {}),
+      };
     });
-    return {
-      accountId: input.accountId,
-      delivery: delivery.status,
-      ...(delivery.status === 'failed' && delivery.reason
-        ? { deliveryReason: delivery.reason }
-        : {}),
-    };
   }
 
   async getPaymentStatus(input: PaymentStatusInput): Promise<Record<string, unknown>> {
-    if (!ACCOUNT_ID_PATTERN.test(input.accountId)) {
-      throw new ToolError('INVALID_INPUT', 'accountId is not a valid account identifier');
-    }
-    const account = await this.client.getAccount(input.accountId);
-    return {
-      accountId: account.accountId,
-      status: account.status,
-      amount: account.amount,
-      asset: assetDisplay(account.asset),
-    };
-  }
-
-  async listPayments(input: ListPaymentsInput = {}): Promise<Record<string, unknown>> {
-    const limit = input.limit ?? 20;
-    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT) {
-      throw new ToolError(
-        'INVALID_INPUT',
-        `limit must be an integer between 1 and ${MAX_LIST_LIMIT}`,
-      );
-    }
-    const result = await this.client.listAccounts(limit);
-    return {
-      accounts: result.accounts.map((account) => ({
+    return this.runAudited('get_payment_status', input, async () => {
+      if (!ACCOUNT_ID_PATTERN.test(input.accountId)) {
+        throw new ToolError('INVALID_INPUT', 'accountId is not a valid account identifier');
+      }
+      const account = await this.client.getAccount(input.accountId);
+      return {
         accountId: account.accountId,
         status: account.status,
         amount: account.amount,
         asset: assetDisplay(account.asset),
-        expiresAt: account.expiresAt,
-      })),
-      total: result.total,
-    };
+      };
+    });
+  }
+
+  async listPayments(input: ListPaymentsInput = {}): Promise<Record<string, unknown>> {
+    return this.runAudited('list_payments', input, async () => {
+      const limit = input.limit ?? 20;
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT) {
+        throw new ToolError(
+          'INVALID_INPUT',
+          `limit must be an integer between 1 and ${MAX_LIST_LIMIT}`,
+        );
+      }
+      const result = await this.client.listAccounts(limit);
+      return {
+        accounts: result.accounts.map((account) => ({
+          accountId: account.accountId,
+          status: account.status,
+          amount: account.amount,
+          asset: assetDisplay(account.asset),
+          expiresAt: account.expiresAt,
+        })),
+        total: result.total,
+      };
+    });
   }
 
   async getBudget(): Promise<Record<string, unknown>> {
-    const accounts = await this.client.listAllAccounts();
-    const spent = this.spendByAsset(accounts);
-    const activeReservations = await this.stateStore.getActiveReservations(
-      this.now(),
+    return this.runAudited('get_budget', {}, async () => {
+      const accounts = await this.client.listAllAccounts();
+      const spent = this.spendByAsset(accounts);
+      const activeReservations = await this.stateStore.getActiveReservations(
+        this.now(),
+      );
+      const reserved = new Map<string, bigint>();
+      for (const reservation of activeReservations) {
+        reserved.set(
+          reservation.asset,
+          (reserved.get(reservation.asset) ?? 0n) +
+            BigInt(reservation.amountStroops),
+        );
+      }
+      const perPaymentCap: Record<string, string> = {};
+      const dailyBudget: Record<
+        string,
+        { limit: string; spent: string; reserved: string; remaining: string }
+      > = {};
+
+      for (const [asset, limits] of this.policy.assets) {
+        const spentStroops = spent.get(asset) ?? 0n;
+        const reservedStroops = reserved.get(asset) ?? 0n;
+        const used = spentStroops + reservedStroops;
+        const remaining =
+          used >= limits.dailyBudget ? 0n : limits.dailyBudget - used;
+        perPaymentCap[asset] = formatStroops(limits.perPaymentCap);
+        dailyBudget[asset] = {
+          limit: formatStroops(limits.dailyBudget),
+          spent: formatStroops(spentStroops),
+          reserved: formatStroops(reservedStroops),
+          remaining: formatStroops(remaining),
+        };
+      }
+
+      return {
+        perPaymentCap,
+        dailyBudget,
+        rollingWindowHours: 24,
+      };
+    });
+  }
+
+  async listAudit(input: ListAuditInput = {}): Promise<Record<string, unknown>> {
+    return this.runAudited(
+      'list_audit',
+      input,
+      async () => {
+        const limit = input.limit ?? 20;
+        if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT) {
+          throw new ToolError(
+            'INVALID_INPUT',
+            `limit must be an integer between 1 and ${MAX_LIST_LIMIT}`,
+          );
+        }
+        const log = this.auditLog.list(limit);
+        return {
+          entries: log.entries,
+          total: log.total,
+          limit: log.limit,
+        };
+      },
+      { allowWhenPaused: true },
     );
-    const reserved = new Map<string, bigint>();
-    for (const reservation of activeReservations) {
-      reserved.set(
-        reservation.asset,
-        (reserved.get(reservation.asset) ?? 0n) +
-          BigInt(reservation.amountStroops),
+  }
+
+  private async runAudited<T extends Record<string, unknown>>(
+    tool: string,
+    input: unknown,
+    operation: (details: ToolAuditDetails) => Promise<T>,
+    options: { allowWhenPaused?: boolean } = {},
+  ): Promise<T> {
+    const details = auditDetailsFromInput(input);
+    try {
+      if (!options.allowWhenPaused && this.pauseSwitch.isPaused()) {
+        throw new ToolError(
+          'AGENT_PAUSED',
+          `Agent is paused; ${tool} is disabled until resumed with bridgelet-agent resume`,
+        );
+      }
+      await this.enforceRateLimit(tool);
+      const result = await operation(details);
+      mergeAuditResult(details, result);
+      const needsApproval = result['status'] === 'approval_required';
+      this.auditLog.recordDecision({
+        tool,
+        decision: needsApproval ? 'needs_approval' : 'allowed',
+        reasonCode: needsApproval ? 'APPROVAL_REQUIRED' : 'ALLOWED',
+        ...details,
+      });
+      return result;
+    } catch (error) {
+      if (error instanceof PaymentStepError) {
+        mergeAuditResult(details, error.summary);
+      }
+      this.auditLog.recordDecision({
+        tool,
+        decision: 'refused',
+        reasonCode: auditReasonForError(error),
+        ...details,
+      });
+      throw error;
+    }
+  }
+
+  private async enforceRateLimit(tool: string): Promise<void> {
+    const limit = this.policy.rateLimits.get(tool);
+    if (!limit) return;
+    const allowed = await this.stateStore.consumeRateLimit({
+      tool,
+      now: this.now(),
+      maxCalls: limit.maxCalls,
+      windowMs: limit.windowMs,
+    });
+    if (!allowed) {
+      throw new ToolError(
+        'RATE_LIMITED',
+        `Rate limit exceeded for ${tool}: at most ${limit.maxCalls} calls per ${limit.windowMs} ms`,
       );
     }
-    const perPaymentCap: Record<string, string> = {};
-    const dailyBudget: Record<
-      string,
-      { limit: string; spent: string; reserved: string; remaining: string }
-    > = {};
-
-    for (const [asset, limits] of this.policy.assets) {
-      const spentStroops = spent.get(asset) ?? 0n;
-      const reservedStroops = reserved.get(asset) ?? 0n;
-      const used = spentStroops + reservedStroops;
-      const remaining =
-        used >= limits.dailyBudget ? 0n : limits.dailyBudget - used;
-      perPaymentCap[asset] = formatStroops(limits.perPaymentCap);
-      dailyBudget[asset] = {
-        limit: formatStroops(limits.dailyBudget),
-        spent: formatStroops(spentStroops),
-        reserved: formatStroops(reservedStroops),
-        remaining: formatStroops(remaining),
-      };
-    }
-
-    return {
-      perPaymentCap,
-      dailyBudget,
-      rollingWindowHours: 24,
-    };
   }
 
   private summaryFor(
