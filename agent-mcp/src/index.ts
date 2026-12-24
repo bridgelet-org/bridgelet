@@ -38,6 +38,7 @@ export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
       client,
       payments,
       delivery,
+      stateDir: config.stateDir,
     });
     const server = createAgentServer({ service, redactor });
     await server.connect(new StdioServerTransport());

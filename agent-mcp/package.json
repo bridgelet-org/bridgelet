@@ -4,6 +4,9 @@
   "private": true,
   "description": "Bridgelet MCP server for AI-agent payments",
   "type": "module",
+  "bin": {
+    "bridgelet-agent": "dist/cli.js"
+  },
   "engines": {
     "node": ">=20.19.0"
   },

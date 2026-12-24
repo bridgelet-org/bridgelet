@@ -3,6 +3,16 @@ import { formatStroops, parseAmountToStroops, parseAsset, parseDecimalToStroops 
 import { BridgeletAccount, BridgeletClient, CreateAccountRequest } from './bridgelet-client.js';
 import { DeliveryAdapter } from './delivery.js';
 import { evaluatePolicy, Policy, PolicyDecision } from './policy.js';
+import {
+  AgentStateStore,
+  ApprovalRecord,
+  DEFAULT_RESERVATION_TTL_MS,
+  paymentRequestFingerprint,
+  pruneExpiredReservations,
+  ReservationRecord,
+  resolveStateDir,
+  StoredPaymentRequest,
+} from './state.js';
 import { StellarPayments } from './stellar.js';
 
 export const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -58,9 +68,19 @@ export interface AgentServiceOptions {
   client: Pick<BridgeletClient, 'getAccount' | 'createAccount' | 'listAccounts' | 'listAllAccounts'>;
   payments: Pick<StellarPayments, 'pay'>;
   delivery: DeliveryAdapter;
+  stateDir?: string;
+  stateStore?: AgentStateStore;
+  reservationTtlMs?: number;
   now?: () => number;
   newRequestId?: () => string;
+  newReservationId?: () => string;
+  newApprovalId?: () => string;
 }
+
+type ReserveBudgetOutcome =
+  | { kind: 'reserved'; reservation: ReservationRecord }
+  | { kind: 'pending_approval'; requestId: string }
+  | { kind: 'expired_approval'; requestId: string };
 
 function assetDisplay(asset: string): string {
   try {
@@ -84,22 +104,38 @@ export class AgentService {
   private readonly client: AgentServiceOptions['client'];
   private readonly payments: AgentServiceOptions['payments'];
   private readonly delivery: DeliveryAdapter;
+  private readonly stateStore: AgentStateStore;
+  private readonly reservationTtlMs: number;
   private readonly now: () => number;
   private readonly newRequestId: () => string;
-  private readonly reservations = new Map<string, bigint>();
-  private budgetLock: Promise<void> = Promise.resolve();
+  private readonly newReservationId: () => string;
+  private readonly newApprovalId: () => string;
 
   constructor(options: AgentServiceOptions) {
     if (options.walletAddress.length === 0) {
       throw new ToolError('CONFIG_ERROR', 'Agent wallet address is required');
+    }
+    const reservationTtlMs =
+      options.reservationTtlMs ?? DEFAULT_RESERVATION_TTL_MS;
+    if (!Number.isFinite(reservationTtlMs) || reservationTtlMs <= 0) {
+      throw new ToolError(
+        'CONFIG_ERROR',
+        'reservationTtlMs must be a positive number of milliseconds',
+      );
     }
     this.policy = options.policy;
     this.walletAddress = options.walletAddress;
     this.client = options.client;
     this.payments = options.payments;
     this.delivery = options.delivery;
+    this.stateStore =
+      options.stateStore ??
+      new AgentStateStore(options.stateDir ?? resolveStateDir());
+    this.reservationTtlMs = reservationTtlMs;
     this.now = options.now ?? Date.now;
     this.newRequestId = options.newRequestId ?? randomUUID;
+    this.newReservationId = options.newReservationId ?? randomUUID;
+    this.newApprovalId = options.newApprovalId ?? randomUUID;
   }
 
   async createPayment(input: CreatePaymentInput): Promise<Record<string, unknown>> {
@@ -130,6 +166,21 @@ export class AgentService {
       });
     }
 
+    const requestFingerprint = paymentRequestFingerprint({
+      walletAddress: this.walletAddress,
+      amountStroops,
+      asset: parsedAsset.canonical,
+      recipientEmail: input.recipient_email,
+      expiresInHours,
+    });
+    const storedRequest: StoredPaymentRequest = {
+      amount: input.amount,
+      asset: parsedAsset.canonical,
+      recipientEmail: input.recipient_email,
+      expiresInHours,
+      ...(input.reason !== undefined ? { reason: input.reason } : {}),
+    };
+
     const staticDecision = evaluatePolicy(this.policy, {
       amountStroops,
       asset: parsedAsset.canonical,
@@ -138,16 +189,45 @@ export class AgentService {
       spentTodayStroops: 0n,
       reservedStroops: 0n,
     });
+    let requiresApproval = false;
     if (!staticDecision.allowed) {
-      throw new PolicyRefusalError(staticDecision);
+      if (staticDecision.code !== 'APPROVAL_REQUIRED') {
+        throw new PolicyRefusalError(staticDecision);
+      }
+      requiresApproval = true;
     }
 
-    const reservation = await this.reserveBudget({
+    const budgetOutcome = await this.reserveBudget({
       amountStroops,
       asset: parsedAsset.canonical,
       recipientEmail: input.recipient_email,
       expiresInHours,
+      ...(requiresApproval
+        ? {
+            approval: {
+              fingerprint: requestFingerprint,
+              request: storedRequest,
+            },
+          }
+        : {}),
     });
+    if (budgetOutcome.kind === 'pending_approval') {
+      return this.pendingApprovalResult(
+        budgetOutcome.requestId,
+        input,
+        parsedAsset.canonical,
+        expiresInHours,
+      );
+    }
+    if (budgetOutcome.kind === 'expired_approval') {
+      throw new PolicyRefusalError({
+        allowed: false,
+        code: 'APPROVAL_EXPIRED',
+        message:
+          'The previous approval has expired; a new human approval is required',
+      });
+    }
+    const reservation = budgetOutcome.reservation;
 
     try {
       const requestId = this.newRequestId();
@@ -258,6 +338,17 @@ export class AgentService {
   async getBudget(): Promise<Record<string, unknown>> {
     const accounts = await this.client.listAllAccounts();
     const spent = this.spendByAsset(accounts);
+    const activeReservations = await this.stateStore.getActiveReservations(
+      this.now(),
+    );
+    const reserved = new Map<string, bigint>();
+    for (const reservation of activeReservations) {
+      reserved.set(
+        reservation.asset,
+        (reserved.get(reservation.asset) ?? 0n) +
+          BigInt(reservation.amountStroops),
+      );
+    }
     const perPaymentCap: Record<string, string> = {};
     const dailyBudget: Record<
       string,
@@ -266,7 +357,7 @@ export class AgentService {
 
     for (const [asset, limits] of this.policy.assets) {
       const spentStroops = spent.get(asset) ?? 0n;
-      const reservedStroops = this.reservations.get(asset) ?? 0n;
+      const reservedStroops = reserved.get(asset) ?? 0n;
       const used = spentStroops + reservedStroops;
       const remaining =
         used >= limits.dailyBudget ? 0n : limits.dailyBudget - used;
@@ -299,60 +390,121 @@ export class AgentService {
     };
   }
 
+  private pendingApprovalResult(
+    requestId: string,
+    input: CreatePaymentInput,
+    asset: string,
+    expiresInHours: number,
+  ): Record<string, unknown> {
+    return {
+      status: 'approval_required',
+      code: 'APPROVAL_REQUIRED',
+      approvalRequired: true,
+      requestId,
+      message: 'Payment needs human approval',
+      amount: input.amount,
+      asset,
+      recipient_email: input.recipient_email,
+      expires_in_hours: expiresInHours,
+    };
+  }
+
   private async reserveBudget(input: {
     amountStroops: bigint;
     asset: string;
     recipientEmail: string;
     expiresInHours: number;
-  }): Promise<{ asset: string; amountStroops: bigint }> {
-    return this.withBudgetLock(async () => {
+    approval?: {
+      fingerprint: string;
+      request: StoredPaymentRequest;
+    };
+  }): Promise<ReserveBudgetOutcome> {
+    return this.stateStore.transaction<ReserveBudgetOutcome>(async (state) => {
+      const now = this.now();
+      pruneExpiredReservations(state, now);
+
+      if (input.approval) {
+        const existing = state.approvals.find(
+          (record) => record.fingerprint === input.approval?.fingerprint,
+        );
+        if (!existing) {
+          let approvalId = this.newApprovalId();
+          if (state.approvals.some((record) => record.id === approvalId)) {
+            approvalId = randomUUID();
+          }
+          const pending: ApprovalRecord = {
+            id: approvalId,
+            fingerprint: input.approval.fingerprint,
+            request: { ...input.approval.request },
+            status: 'pending',
+            createdAt: now,
+          };
+          state.approvals.push(pending);
+          return { kind: 'pending_approval', requestId: pending.id };
+        }
+        if (existing.status === 'pending') {
+          return { kind: 'pending_approval', requestId: existing.id };
+        }
+        if (existing.expiresAt === undefined || existing.expiresAt <= now) {
+          state.approvals = state.approvals.filter(
+            (record) => record.id !== existing.id,
+          );
+          return { kind: 'expired_approval', requestId: existing.id };
+        }
+        state.approvals = state.approvals.filter(
+          (record) => record.id !== existing.id,
+        );
+      }
+
       const accounts = await this.client.listAllAccounts();
       const spent = this.spendByAsset(accounts);
-      const reserved = this.reservations.get(input.asset) ?? 0n;
+      const reserved = new Map<string, bigint>();
+      for (const record of state.reservations) {
+        reserved.set(
+          record.asset,
+          (reserved.get(record.asset) ?? 0n) + BigInt(record.amountStroops),
+        );
+      }
       const decision = evaluatePolicy(this.policy, {
         amountStroops: input.amountStroops,
         asset: input.asset,
         recipientEmail: input.recipientEmail,
         expiresInHours: input.expiresInHours,
         spentTodayStroops: spent.get(input.asset) ?? 0n,
-        reservedStroops: reserved,
+        reservedStroops: reserved.get(input.asset) ?? 0n,
       });
-      if (!decision.allowed) {
+      if (
+        !decision.allowed &&
+        !(
+          input.approval !== undefined &&
+          decision.code === 'APPROVAL_REQUIRED'
+        )
+      ) {
         throw new PolicyRefusalError(decision);
       }
 
-      this.reservations.set(input.asset, reserved + input.amountStroops);
-      return { asset: input.asset, amountStroops: input.amountStroops };
-    });
-  }
-
-  private async releaseBudget(reservation: {
-    asset: string;
-    amountStroops: bigint;
-  }): Promise<void> {
-    await this.withBudgetLock(async () => {
-      const current = this.reservations.get(reservation.asset) ?? 0n;
-      const next = current - reservation.amountStroops;
-      if (next > 0n) {
-        this.reservations.set(reservation.asset, next);
-      } else {
-        this.reservations.delete(reservation.asset);
+      let reservationId = this.newReservationId();
+      if (state.reservations.some((record) => record.id === reservationId)) {
+        reservationId = randomUUID();
       }
+      const reservation: ReservationRecord = {
+        id: reservationId,
+        asset: input.asset,
+        amountStroops: input.amountStroops.toString(),
+        createdAt: now,
+        expiresAt: now + this.reservationTtlMs,
+      };
+      state.reservations.push(reservation);
+      return { kind: 'reserved', reservation };
     });
   }
 
-  private async withBudgetLock<T>(operation: () => Promise<T>): Promise<T> {
-    const previous = this.budgetLock;
-    let release!: () => void;
-    this.budgetLock = new Promise<void>((resolve) => {
-      release = resolve;
+  private async releaseBudget(reservation: ReservationRecord): Promise<void> {
+    await this.stateStore.transaction((state) => {
+      state.reservations = state.reservations.filter(
+        (record) => record.id !== reservation.id,
+      );
     });
-    await previous;
-    try {
-      return await operation();
-    } finally {
-      release();
-    }
   }
 
   private spendByAsset(accounts: BridgeletAccount[]): Map<string, bigint> {

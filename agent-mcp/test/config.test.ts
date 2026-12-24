@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair } from '@stellar/stellar-sdk';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -38,7 +38,24 @@ describe('loadConfig', () => {
       stellarSecret: secret,
       policyFile: 'policy.json',
       appUrl: 'https://app.example.com',
+      stateDir: join(homedir(), '.bridgelet-agent'),
     });
+  });
+
+  it('uses AGENT_STATE_DIR when provided', () => {
+    const secret = Keypair.random().secret();
+    const stateDir = mkdtempSync(join(tmpdir(), 'agent-mcp-config-state-'));
+    tempDirs.push(stateDir);
+    const config = loadConfig({
+      BRIDGELET_SDK_URL: 'https://sdk.example.com',
+      BRIDGELET_NETWORK: 'testnet',
+      AGENT_STELLAR_SECRET: secret,
+      AGENT_POLICY_FILE: 'policy.json',
+      APP_URL: 'https://app.example.com',
+      AGENT_STATE_DIR: stateDir,
+    });
+
+    expect(config.stateDir).toBe(stateDir);
   });
 
   it.each([

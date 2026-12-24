@@ -122,7 +122,7 @@ export function createAgentServer(options: AgentServerOptions): McpServer {
     {
       title: 'Create and fund a Bridgelet payment',
       description:
-        'Create an ephemeral Bridgelet claim account, pay it from the configured agent wallet, and email the claim link to the recipient. Returns a redacted summary and never returns the claim link.',
+        'Create an ephemeral Bridgelet claim account, pay it from the configured agent wallet, and email the claim link to the recipient. Returns a redacted summary and never returns the claim link. If human approval is required, moves no money and returns a pending request ID instead.',
       inputSchema: createPaymentInputSchema,
       annotations: {
         readOnlyHint: false,
