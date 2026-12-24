@@ -10,5 +10,9 @@
   },
   "maxExpiryHours": 24,
   "defaultExpiryHours": 24,
-  "allowedRecipients": ["recipient@example.com", "example.org"]
+  "allowedRecipients": ["recipient@example.com", "example.org"],
+  "requireApprovalAbove": {
+    "XLM": "4",
+    "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5": "8"
+  }
 }

@@ -1,4 +1,4 @@
-import { parseAmountToStroops, parseAsset } from './amount.js';
+import { parseAsset, parseDecimalToStroops } from './amount.js';
 
 export interface AssetLimits {
   perPaymentCap: bigint;
@@ -34,7 +34,8 @@ export type PolicyDecision =
         | 'EXPIRY_TOO_LONG'
         | 'PER_PAYMENT_LIMIT'
         | 'DAILY_BUDGET'
-        | 'APPROVAL_REQUIRED';
+        | 'APPROVAL_REQUIRED'
+        | 'APPROVAL_EXPIRED';
       message: string;
     };
 
@@ -65,7 +66,7 @@ function readAmountMap(
     let amount: bigint;
     try {
       asset = parseAsset(rawAsset).canonical;
-      amount = parseAmountToStroops(rawAmount);
+      amount = parseDecimalToStroops(rawAmount);
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'invalid value';
       throw new PolicyError(`${fieldName}.${rawAsset} is invalid: ${detail}`);
@@ -263,19 +264,6 @@ export function evaluatePolicy(
     };
   }
 
-  const approvalThreshold = policy.approvalThresholds.get(asset);
-  if (
-    approvalThreshold !== undefined &&
-    input.amountStroops >= approvalThreshold
-  ) {
-    return {
-      allowed: false,
-      code: 'APPROVAL_REQUIRED',
-      message:
-        'Payment requires human approval, which is not available in this MCP server',
-    };
-  }
-
   if (input.amountStroops > limits.perPaymentCap) {
     return {
       allowed: false,
@@ -292,6 +280,18 @@ export function evaluatePolicy(
       allowed: false,
       code: 'DAILY_BUDGET',
       message: 'Payment would exceed the rolling 24-hour budget for this asset',
+    };
+  }
+
+  const approvalThreshold = policy.approvalThresholds.get(asset);
+  if (
+    approvalThreshold !== undefined &&
+    input.amountStroops >= approvalThreshold
+  ) {
+    return {
+      allowed: false,
+      code: 'APPROVAL_REQUIRED',
+      message: 'Payment requires human approval',
     };
   }
 
