@@ -13,7 +13,7 @@ import {
   networkPassphraseFor,
 } from '../src/bridgelet-client.js';
 import { runCli } from '../src/cli.js';
-import { EmailDelivery } from '../src/delivery.js';
+import { EmailDelivery, NoneDelivery } from '../src/delivery.js';
 import { Policy } from '../src/policy.js';
 import {
   AgentService,
@@ -77,6 +77,8 @@ function createHarness(options: HarnessOptions = {}) {
   const stateDir = options.stateDir ?? tempStateDir();
   const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZ2VudCJ9.sig';
   const claimUrl = 'https://app.test/claim/eyJhbGciOiJIUzI1NiJ9.eyJjbGFpbSI6MX0.sig';
+  const rotatedClaimUrl =
+    'https://app.test/claim/eyJhbGciOiJIUzI1NiJ9.eyJyZXNlbmQiOjF9.newsig';
   const requestId = '11111111-2222-4333-8444-555555555555';
   const policy = options.policy ?? makePolicy();
 
@@ -90,6 +92,10 @@ function createHarness(options: HarnessOptions = {}) {
     submitCount: 0,
     emailBody: null as Record<string, unknown> | null,
     emailCount: 0,
+    rotateCount: 0,
+    rotatedAccountId: null as string | null,
+    oldClaimValid: true,
+    newClaimValid: false,
     usedAuthHeaders: [] as string[],
     existingAccounts: [] as Record<string, unknown>[],
     listedAccount: null as Record<string, unknown> | null,
@@ -162,6 +168,23 @@ function createHarness(options: HarnessOptions = {}) {
         accounts: state.existingAccounts,
         total: state.existingAccounts.length,
       });
+    }
+
+    if (
+      url.origin === 'http://sdk.test' &&
+      url.pathname.startsWith('/accounts/') &&
+      url.pathname.endsWith('/claim-link') &&
+      method === 'POST'
+    ) {
+      state.usedAuthHeaders.push(requestHeaders(init).get('Authorization') ?? '');
+      state.rotateCount += 1;
+      state.rotatedAccountId = decodeURIComponent(
+        url.pathname.slice('/accounts/'.length, -'/claim-link'.length),
+      );
+      state.oldClaimValid = false;
+      state.newClaimValid = true;
+      expect(parseRequestBody(init)).toEqual({});
+      return jsonResponse({ claimUrl: rotatedClaimUrl });
     }
 
     if (
@@ -253,6 +276,7 @@ function createHarness(options: HarnessOptions = {}) {
     agent,
     ephemeral,
     claimUrl,
+    rotatedClaimUrl,
     token,
     requestId,
     get nowMs() {
@@ -260,6 +284,11 @@ function createHarness(options: HarnessOptions = {}) {
     },
     stateDir,
     service,
+    verifyClaim(url: string): boolean {
+      if (url === claimUrl) return state.oldClaimValid;
+      if (url === rotatedClaimUrl) return state.newClaimValid;
+      return false;
+    },
     createService(overrides: Partial<AgentServiceOptions> = {}) {
       return new AgentService({ ...serviceOptions, ...overrides });
     },
@@ -711,6 +740,142 @@ describe('AgentService.createPayment', () => {
         XLM: { limit: '10', spent: '2', reserved: '0', remaining: '8' },
       },
     });
+  });
+});
+
+describe('AgentService.resendClaimEmail', () => {
+  it('rotates the link, emails only the new link server-side, and invalidates the old link', async () => {
+    const harness = createHarness();
+    await harness.service.createPayment({
+      amount: '2.5',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    });
+    expect(harness.state.emailCount).toBe(1);
+    expect(harness.verifyClaim(harness.claimUrl)).toBe(true);
+    expect(harness.verifyClaim(harness.rotatedClaimUrl)).toBe(false);
+
+    const result = await harness.service.resendClaimEmail({
+      accountId: 'acc-new',
+    });
+
+    expect(result).toEqual({ accountId: 'acc-new', delivery: 'sent' });
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(harness.claimUrl);
+    expect(serialized).not.toContain(harness.rotatedClaimUrl);
+    expect(serialized).not.toContain('claimUrl');
+    expect(harness.state.rotateCount).toBe(1);
+    expect(harness.state.rotatedAccountId).toBe('acc-new');
+    expect(harness.verifyClaim(harness.claimUrl)).toBe(false);
+    expect(harness.verifyClaim(harness.rotatedClaimUrl)).toBe(true);
+    expect(harness.state.submitCount).toBe(1);
+    expect(harness.state.emailCount).toBe(2);
+    expect(harness.state.emailBody).toMatchObject({
+      claimUrl: harness.rotatedClaimUrl,
+      recipientEmail: 'recipient@example.com',
+      recipient_email: 'recipient@example.com',
+      amount: '2.5',
+      assetCode: 'XLM',
+    });
+    expect(
+      harness.state.usedAuthHeaders.every(
+        (header) => header === `Bearer ${harness.token}`,
+      ),
+    ).toBe(true);
+  });
+
+  it('refuses to resend when the recorded recipient is no longer allowlisted', async () => {
+    const harness = createHarness();
+    await harness.service.createPayment({
+      amount: '2',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    });
+    const restricted = harness.createService({
+      policy: makePolicy({ allowedRecipients: ['other@example.com'] }),
+    });
+
+    await expect(
+      restricted.resendClaimEmail({ accountId: 'acc-new' }),
+    ).rejects.toMatchObject({
+      name: 'PolicyRefusalError',
+      code: 'RECIPIENT_NOT_ALLOWED',
+    });
+    expect(harness.state.rotateCount).toBe(0);
+    expect(harness.state.emailCount).toBe(1);
+    expect(harness.verifyClaim(harness.claimUrl)).toBe(true);
+  });
+
+  it('fails closed when no recipient is recorded or the account ID is invalid', async () => {
+    const harness = createHarness();
+
+    await expect(
+      harness.service.resendClaimEmail({ accountId: 'acc-missing' }),
+    ).rejects.toMatchObject({
+      name: 'ToolError',
+      code: 'RECIPIENT_NOT_FOUND',
+    });
+    await expect(
+      harness.service.resendClaimEmail({ accountId: '../bad' }),
+    ).rejects.toMatchObject({
+      name: 'ToolError',
+      code: 'INVALID_INPUT',
+    });
+    expect(harness.state.rotateCount).toBe(0);
+    expect(harness.state.emailCount).toBe(0);
+  });
+
+  it('reports a failed resend delivery without returning the link or repeating payment', async () => {
+    const harness = createHarness({ deliveryFails: true });
+    const created = await harness.service.createPayment({
+      amount: '2',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    });
+    expect(created).toMatchObject({ delivery: 'failed' });
+
+    const result = await harness.service.resendClaimEmail({
+      accountId: 'acc-new',
+    });
+
+    expect(result).toEqual({
+      accountId: 'acc-new',
+      delivery: 'failed',
+      deliveryReason: 'Email delivery failed (HTTP 502)',
+    });
+    expect(JSON.stringify(result)).not.toContain(harness.rotatedClaimUrl);
+    expect(harness.state.rotateCount).toBe(1);
+    expect(harness.state.submitCount).toBe(1);
+    expect(harness.state.emailCount).toBe(2);
+    expect(harness.verifyClaim(harness.claimUrl)).toBe(false);
+    expect(harness.verifyClaim(harness.rotatedClaimUrl)).toBe(true);
+  });
+
+  it('keeps the payment intact and sends no email in none delivery mode', async () => {
+    const harness = createHarness();
+    const dryRun = harness.createService({ delivery: new NoneDelivery() });
+
+    const created = await dryRun.createPayment({
+      amount: '2',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    });
+    expect(created).toMatchObject({
+      accountId: 'acc-new',
+      status: 'PENDING_PAYMENT',
+      delivery: 'none',
+    });
+    expect(harness.state.submitCount).toBe(1);
+    expect(harness.state.emailCount).toBe(0);
+
+    const resent = await dryRun.resendClaimEmail({ accountId: 'acc-new' });
+    expect(resent).toEqual({ accountId: 'acc-new', delivery: 'none' });
+    expect(JSON.stringify(resent)).not.toContain(harness.rotatedClaimUrl);
+    expect(harness.state.rotateCount).toBe(1);
+    expect(harness.state.submitCount).toBe(1);
+    expect(harness.state.emailCount).toBe(0);
+    expect(harness.verifyClaim(harness.claimUrl)).toBe(false);
+    expect(harness.verifyClaim(harness.rotatedClaimUrl)).toBe(true);
   });
 });
 
