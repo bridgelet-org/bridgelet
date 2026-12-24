@@ -7,13 +7,21 @@ export interface DeliveryRequest {
   assetCode: string;
 }
 
+export type DeliveryStatus = 'sent' | 'failed' | 'none';
+
 export interface DeliveryResult {
-  status: 'sent' | 'failed';
+  status: DeliveryStatus;
   reason?: string;
 }
 
 export interface DeliveryAdapter {
   deliver(request: DeliveryRequest): Promise<DeliveryResult>;
+}
+
+export class NoneDelivery implements DeliveryAdapter {
+  async deliver(): Promise<DeliveryResult> {
+    return { status: 'none' };
+  }
 }
 
 export class EmailDelivery implements DeliveryAdapter {

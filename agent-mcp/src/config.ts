@@ -4,6 +4,7 @@ import { parsePolicy, Policy, PolicyError } from './policy.js';
 import { resolveStateDir } from './state.js';
 
 export type BridgeletNetwork = 'testnet' | 'mainnet';
+export type DeliveryMode = 'email' | 'none';
 
 export interface AgentConfig {
   sdkUrl: string;
@@ -11,6 +12,7 @@ export interface AgentConfig {
   stellarSecret: string;
   policyFile: string;
   appUrl: string;
+  deliveryMode: DeliveryMode;
   stateDir: string;
 }
 
@@ -65,6 +67,20 @@ function parseNetwork(raw: string): BridgeletNetwork {
   }
 }
 
+function parseDeliveryMode(raw: string | undefined): DeliveryMode {
+  if (raw === undefined || raw.trim().length === 0) return 'email';
+  switch (raw.trim().toLowerCase()) {
+    case 'email':
+      return 'email';
+    case 'none':
+      return 'none';
+    default:
+      throw new ConfigError(
+        'AGENT_DELIVERY_MODE must be "email" or "none"',
+      );
+  }
+}
+
 export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): AgentConfig {
@@ -76,6 +92,7 @@ export function loadConfig(
   const stellarSecret = requiredEnv(env, 'AGENT_STELLAR_SECRET');
   const policyFile = requiredEnv(env, 'AGENT_POLICY_FILE');
   const appUrl = validateUrl('APP_URL', requiredEnv(env, 'APP_URL'));
+  const deliveryMode = parseDeliveryMode(env['AGENT_DELIVERY_MODE']);
   const stateDir = resolveStateDir(env);
 
   try {
@@ -92,6 +109,7 @@ export function loadConfig(
     stellarSecret,
     policyFile,
     appUrl,
+    deliveryMode,
     stateDir,
   };
 }
