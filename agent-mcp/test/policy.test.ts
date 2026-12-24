@@ -84,6 +84,130 @@ describe('policy rules', () => {
     expect(evaluatePolicy(policy, { ...base, recipientEmail: 'a@other.org' }).allowed).toBe(false);
   });
 
+  it.each([
+    [
+      'per-payment just under cap',
+      { amountStroops: 49_999_999n },
+      true,
+      undefined,
+    ],
+    [
+      'per-payment at cap',
+      { amountStroops: 50_000_000n },
+      true,
+      undefined,
+    ],
+    [
+      'per-payment over cap',
+      { amountStroops: 50_000_001n },
+      false,
+      'PER_PAYMENT_LIMIT',
+    ],
+    [
+      'daily budget just under limit',
+      {
+        amountStroops: 10_000_000n,
+        spentTodayStroops: 40_000_000n,
+        reservedStroops: 49_999_999n,
+      },
+      true,
+      undefined,
+    ],
+    [
+      'daily budget at limit',
+      {
+        amountStroops: 10_000_000n,
+        spentTodayStroops: 40_000_000n,
+        reservedStroops: 50_000_000n,
+      },
+      true,
+      undefined,
+    ],
+    [
+      'daily budget over limit',
+      {
+        amountStroops: 10_000_001n,
+        spentTodayStroops: 40_000_000n,
+        reservedStroops: 50_000_000n,
+      },
+      false,
+      'DAILY_BUDGET',
+    ],
+    [
+      'expiry just under maximum',
+      { expiresInHours: 23.999 },
+      true,
+      undefined,
+    ],
+    ['expiry at maximum', { expiresInHours: 24 }, true, undefined],
+    [
+      'expiry over maximum',
+      { expiresInHours: 24.0001 },
+      false,
+      'EXPIRY_TOO_LONG',
+    ],
+    ['unknown asset', { asset: 'USDC' }, false, 'ASSET_NOT_ALLOWED'],
+    [
+      'unknown recipient',
+      { recipientEmail: 'other@example.com' },
+      false,
+      'RECIPIENT_NOT_ALLOWED',
+    ],
+  ])('checks boundary: %s', (_label, overrides, allowed, code) => {
+    const decision = check(overrides as Partial<PolicyCheckInput>);
+    if (allowed) {
+      expect(decision).toEqual({ allowed: true, asset: 'XLM' });
+    } else {
+      expect(decision.allowed).toBe(false);
+      if (!decision.allowed) expect(decision.code).toBe(code);
+    }
+  });
+
+  it.each([
+    ['just under approval threshold', 39_999_999n, true, undefined],
+    ['at approval threshold', 40_000_000n, false, 'APPROVAL_REQUIRED'],
+    ['over approval threshold', 40_000_001n, false, 'APPROVAL_REQUIRED'],
+  ])(
+    'checks approval threshold: %s',
+    (_label, amountStroops, allowed, code) => {
+      const policy = makePolicy({ requireApprovalAbove: { XLM: '4' } });
+      const decision = evaluatePolicy(policy, {
+        amountStroops,
+        asset: 'XLM',
+        recipientEmail: 'recipient@example.com',
+        expiresInHours: 24,
+        spentTodayStroops: 0n,
+        reservedStroops: 0n,
+      });
+      if (allowed) {
+        expect(decision).toEqual({ allowed: true, asset: 'XLM' });
+      } else {
+        expect(decision.allowed).toBe(false);
+        if (!decision.allowed) expect(decision.code).toBe(code);
+      }
+    },
+  );
+
+  it('accepts zero limits and refuses every positive payment', () => {
+    const policy = parsePolicy({
+      allowedAssets: ['XLM'],
+      maxPerPayment: { XLM: '0' },
+      dailyBudget: { XLM: '0' },
+      maxExpiryHours: 24,
+      allowedRecipients: ['recipient@example.com'],
+    });
+    expect(
+      evaluatePolicy(policy, {
+        amountStroops: 1n,
+        asset: 'XLM',
+        recipientEmail: 'recipient@example.com',
+        expiresInHours: 24,
+        spentTodayStroops: 0n,
+        reservedStroops: 0n,
+      }),
+    ).toMatchObject({ allowed: false, code: 'PER_PAYMENT_LIMIT' });
+  });
+
   it('fails closed when recipient allowlist is empty', () => {
     const policy = makePolicy({ allowedRecipients: [] });
     const decision = evaluatePolicy(policy, {

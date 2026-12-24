@@ -1,22 +1,28 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   Keypair,
   Networks,
   Transaction,
   TransactionBuilder,
 } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   BridgeletClient,
   networkPassphraseFor,
 } from '../src/bridgelet-client.js';
+import { runCli } from '../src/cli.js';
 import { EmailDelivery } from '../src/delivery.js';
 import { Policy } from '../src/policy.js';
 import {
   AgentService,
+  AgentServiceOptions,
   CreatePaymentInput,
   PaymentStepError,
   PolicyRefusalError,
 } from '../src/service.js';
+import { AgentStateStore } from '../src/state.js';
 import { StellarPayments } from '../src/stellar.js';
 import {
   jsonResponse,
@@ -33,7 +39,22 @@ interface HarnessOptions {
   accountDelayMs?: number;
   horizonBalances?: unknown[];
   deliveryFails?: boolean;
+  stateDir?: string;
 }
+
+const tempStateDirs: string[] = [];
+
+function tempStateDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mcp-state-'));
+  tempStateDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempStateDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function accountRecord(overrides: Record<string, unknown> = {}) {
   return {
@@ -52,7 +73,8 @@ function accountRecord(overrides: Record<string, unknown> = {}) {
 function createHarness(options: HarnessOptions = {}) {
   const agent = Keypair.random();
   const ephemeral = Keypair.random();
-  const nowMs = Date.parse('2026-12-23T12:00:00.000Z');
+  let nowMs = Date.parse('2026-12-23T12:00:00.000Z');
+  const stateDir = options.stateDir ?? tempStateDir();
   const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZ2VudCJ9.sig';
   const claimUrl = 'https://app.test/claim/eyJhbGciOiJIUzI1NiJ9.eyJjbGFpbSI6MX0.sig';
   const requestId = '11111111-2222-4333-8444-555555555555';
@@ -215,15 +237,17 @@ function createHarness(options: HarnessOptions = {}) {
     fetchImpl,
   });
   const delivery = new EmailDelivery({ appUrl: 'https://app.test', fetchImpl });
-  const service = new AgentService({
+  const serviceOptions: AgentServiceOptions = {
     policy,
     walletAddress: agent.publicKey(),
     client,
     payments,
     delivery,
+    stateDir,
     now: () => nowMs,
     newRequestId: () => requestId,
-  });
+  };
+  const service = new AgentService(serviceOptions);
 
   return {
     agent,
@@ -231,8 +255,17 @@ function createHarness(options: HarnessOptions = {}) {
     claimUrl,
     token,
     requestId,
-    nowMs,
+    get nowMs() {
+      return nowMs;
+    },
+    stateDir,
     service,
+    createService(overrides: Partial<AgentServiceOptions> = {}) {
+      return new AgentService({ ...serviceOptions, ...overrides });
+    },
+    advanceTime(milliseconds: number) {
+      nowMs += milliseconds;
+    },
     state,
   };
 }
@@ -453,6 +486,7 @@ describe('AgentService.createPayment', () => {
       dailyBudget: { XLM: '10' },
     });
     const harness = createHarness({ policy, accountDelayMs: 25 });
+    const secondService = harness.createService();
     const payment = {
       amount: '6',
       asset: 'XLM',
@@ -461,7 +495,7 @@ describe('AgentService.createPayment', () => {
 
     const results = await Promise.allSettled([
       harness.service.createPayment(payment),
-      harness.service.createPayment(payment),
+      secondService.createPayment(payment),
     ]);
     const fulfilled = results.filter((result) => result.status === 'fulfilled');
     const rejected = results.filter((result) => result.status === 'rejected');
@@ -472,6 +506,210 @@ describe('AgentService.createPayment', () => {
     );
     expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
       code: 'DAILY_BUDGET',
+    });
+  });
+
+  it('records approval-required payments as pending until approved via the CLI', async () => {
+    const policy = makePolicy({
+      requireApprovalAbove: { XLM: '4' },
+    });
+    const harness = createHarness({ policy });
+    const payment: CreatePaymentInput = {
+      amount: '4',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+      reason: 'invoice 42',
+    };
+
+    const pending = await harness.service.createPayment(payment);
+    expect(pending).toMatchObject({
+      status: 'approval_required',
+      approvalRequired: true,
+      message: 'Payment needs human approval',
+      amount: '4',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    });
+    expect(pending['requestId']).toEqual(expect.any(String));
+    const requestId = String(pending['requestId']);
+    expect(harness.state.challengeCount).toBe(0);
+    expect(harness.state.listAllCount).toBe(0);
+    expect(harness.state.createBody).toBeNull();
+    expect(harness.state.submitCount).toBe(0);
+    expect(harness.state.emailCount).toBe(0);
+
+    const cliOut: string[] = [];
+    const cliErr: string[] = [];
+    const code = await runCli(
+      ['approve', requestId],
+      { AGENT_STATE_DIR: harness.stateDir },
+      {
+        now: () => harness.nowMs,
+        io: {
+          stdout: (line) => cliOut.push(line),
+          stderr: (line) => cliErr.push(line),
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(cliErr).toEqual([]);
+    expect(cliOut.join('\n')).toContain(requestId);
+
+    const restarted = harness.createService();
+    const result = await restarted.createPayment(payment);
+    expect(result).toMatchObject({
+      accountId: 'acc-new',
+      status: 'PENDING_PAYMENT',
+      amount: '4',
+      asset: 'XLM',
+      delivery: 'sent',
+    });
+    expect(harness.state.createBody).toMatchObject({
+      amount: '4',
+      metadata: {
+        source: 'agent-mcp',
+        requestId: harness.requestId,
+        reason: 'invoice 42',
+      },
+    });
+    expect(harness.state.submitCount).toBe(1);
+    expect(harness.state.emailCount).toBe(1);
+  });
+
+  it('reuses the same pending request id for a repeated unapproved payment', async () => {
+    const harness = createHarness({
+      policy: makePolicy({ requireApprovalAbove: { XLM: '4' } }),
+    });
+    const payment = {
+      amount: '4',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    };
+    const first = await harness.service.createPayment(payment);
+    const second = await harness.service.createPayment(payment);
+    expect(second['requestId']).toBe(first['requestId']);
+    expect(harness.state.createBody).toBeNull();
+  });
+
+  it('refuses an expired approval without paying and clears it for the next request', async () => {
+    const harness = createHarness({
+      policy: makePolicy({ requireApprovalAbove: { XLM: '4' } }),
+    });
+    const payment = {
+      amount: '4',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    };
+    const pending = await harness.service.createPayment(payment);
+    const store = new AgentStateStore(harness.stateDir);
+    await store.approveRequest(String(pending['requestId']), {
+      now: harness.nowMs,
+      ttlMs: 1_000,
+    });
+    harness.advanceTime(1_001);
+
+    await expect(harness.service.createPayment(payment)).rejects.toMatchObject({
+      name: 'PolicyRefusalError',
+      code: 'APPROVAL_EXPIRED',
+    });
+    expect(harness.state.challengeCount).toBe(0);
+    expect(harness.state.createBody).toBeNull();
+    expect(harness.state.submitCount).toBe(0);
+    expect(harness.state.emailCount).toBe(0);
+
+    const nextPending = await harness.service.createPayment(payment);
+    expect(nextPending['requestId']).not.toBe(pending['requestId']);
+  });
+
+  it('does not reuse an approval for different payment details', async () => {
+    const harness = createHarness({
+      policy: makePolicy({ requireApprovalAbove: { XLM: '4' } }),
+    });
+    const payment = {
+      amount: '4',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    };
+    const pending = await harness.service.createPayment(payment);
+    const store = new AgentStateStore(harness.stateDir);
+    await store.approveRequest(String(pending['requestId']), {
+      now: harness.nowMs,
+    });
+
+    const other = await harness.service.createPayment({
+      ...payment,
+      amount: '4.5',
+    });
+    expect(other).toMatchObject({
+      status: 'approval_required',
+      message: 'Payment needs human approval',
+    });
+    expect(other['requestId']).not.toBe(pending['requestId']);
+    expect(harness.state.submitCount).toBe(0);
+  });
+
+  it('fails closed before any SDK call when the recipient allowlist is empty', async () => {
+    const harness = createHarness({
+      policy: makePolicy({ allowedRecipients: [] }),
+    });
+    await expect(
+      harness.service.createPayment({
+        amount: '1',
+        asset: 'XLM',
+        recipient_email: 'recipient@example.com',
+      }),
+    ).rejects.toMatchObject({
+      name: 'PolicyRefusalError',
+      code: 'RECIPIENT_NOT_ALLOWED',
+      message: expect.stringContaining('No recipients are allowed by policy'),
+    });
+    expect(harness.state.challengeCount).toBe(0);
+    expect(harness.state.listAllCount).toBe(0);
+    expect(harness.state.submitCount).toBe(0);
+    expect(harness.state.emailCount).toBe(0);
+  });
+
+  it('ignores policy-like fields in payment input and never mutates policy', async () => {
+    const policy = makePolicy();
+    const harness = createHarness({ policy });
+    const tamperedInput = {
+      amount: '2',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+      policy: { allowedAssets: ['XLM'], allowedRecipients: [] },
+      allowedRecipients: [],
+      allowedAssets: ['XLM', 'USDC'],
+      maxPerPayment: { XLM: '1000000' },
+      dailyBudget: { XLM: '1000000' },
+      requireApprovalAbove: { XLM: '0' },
+    } as CreatePaymentInput;
+
+    await expect(harness.service.createPayment(tamperedInput)).resolves.toMatchObject({
+      accountId: 'acc-new',
+      amount: '2',
+      delivery: 'sent',
+    });
+    harness.state.existingAccounts = [harness.state.createdAccount!];
+
+    await expect(
+      harness.service.createPayment({
+        amount: '6',
+        asset: 'XLM',
+        recipient_email: 'recipient@example.com',
+      }),
+    ).rejects.toMatchObject({ code: 'PER_PAYMENT_LIMIT' });
+    await expect(
+      harness.service.createPayment({
+        amount: '1',
+        asset: 'XLM',
+        recipient_email: 'other@example.com',
+      }),
+    ).rejects.toMatchObject({ code: 'RECIPIENT_NOT_ALLOWED' });
+    expect(await harness.service.getBudget()).toMatchObject({
+      perPaymentCap: { XLM: '5' },
+      dailyBudget: {
+        XLM: { limit: '10', spent: '2', reserved: '0', remaining: '8' },
+      },
     });
   });
 });
@@ -551,5 +789,34 @@ describe('AgentService reads', () => {
       },
       rollingWindowHours: 24,
     });
+  });
+
+  it('reports real spend from persisted accounts after a service restart', async () => {
+    const harness = createHarness();
+    await harness.service.createPayment({
+      amount: '4',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    });
+    harness.state.existingAccounts = [harness.state.createdAccount!];
+
+    const restarted = harness.createService();
+    const budget = await restarted.getBudget();
+    expect(budget).toEqual({
+      perPaymentCap: { XLM: '5' },
+      dailyBudget: {
+        XLM: {
+          limit: '10',
+          spent: '4',
+          reserved: '0',
+          remaining: '6',
+        },
+      },
+      rollingWindowHours: 24,
+    });
+    const reservations = await new AgentStateStore(
+      harness.stateDir,
+    ).getActiveReservations(harness.nowMs);
+    expect(reservations).toEqual([]);
   });
 });
