@@ -46,7 +46,7 @@ function isOwnClaimLink(value: string, appUrl: string): boolean {
   } catch {
     return false;
   }
-  return candidate.origin === expectedOrigin && candidate.pathname.startsWith('/claim/');
+  return candidate.origin === expectedOrigin && /^\/(claim|c)\//.test(candidate.pathname);
 }
 
 type ClaimEmail = {

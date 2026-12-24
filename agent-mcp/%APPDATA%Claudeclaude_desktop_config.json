@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "bridgelet-agent": {
+      "command": "node",
+      "args": ["C:/hp/web3/bridgelet/bridgelet/agent-mcp/dist/index.js"],
+      "env": {
+        "APP_URL": "https://bridgelet.vercel.app",
+        "BRIDGELET_SDK_URL": "https://bridgelet-sdk.onrender.com",
+        "BRIDGELET_NETWORK": "testnet",
+        "AGENT_DELIVERY_MODE": "none",
+        "AGENT_STELLAR_SECRET": "SAMAOUSMUPL5UTH2ZYK3RWJDWO6GS3N2SNFFRLJ6WWXDPO6MA44YEJ57",
+        "AGENT_POLICY_FILE": "C:/hp/web3/agent-config/policy.json",
+        "AGENT_STATE_DIR": "C:/hp/web3/agent-config/state"
+      }
+    }
+  }
+}

@@ -1,15 +1,25 @@
-import { randomUUID } from 'node:crypto';
-import { formatStroops, parseAmountToStroops, parseAsset, parseDecimalToStroops } from './amount.js';
-import { AuditLog } from './audit.js';
+import { randomUUID } from "node:crypto";
+import {
+  formatStroops,
+  parseAmountToStroops,
+  parseAsset,
+  parseDecimalToStroops,
+} from "./amount.js";
+import { AuditLog } from "./audit.js";
 import {
   BridgeletAccount,
   BridgeletApiError,
   BridgeletClient,
   CreateAccountRequest,
-} from './bridgelet-client.js';
-import { DeliveryAdapter } from './delivery.js';
-import { PauseSwitch } from './pause.js';
-import { evaluatePolicy, isRecipientAllowed, Policy, PolicyDecision } from './policy.js';
+} from "./bridgelet-client.js";
+import { DeliveryAdapter } from "./delivery.js";
+import { PauseSwitch } from "./pause.js";
+import {
+  evaluatePolicy,
+  isRecipientAllowed,
+  Policy,
+  PolicyDecision,
+} from "./policy.js";
 import {
   AgentStateStore,
   ApprovalRecord,
@@ -19,8 +29,8 @@ import {
   ReservationRecord,
   resolveStateDir,
   StoredPaymentRequest,
-} from './state.js';
-import { StellarPaymentError, StellarPayments } from './stellar.js';
+} from "./state.js";
+import { StellarPaymentError, StellarPayments } from "./stellar.js";
 
 export const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -32,7 +42,7 @@ export class ToolError extends Error {
 
   constructor(code: string, message: string) {
     super(message);
-    this.name = 'ToolError';
+    this.name = "ToolError";
     this.code = code;
   }
 }
@@ -40,7 +50,7 @@ export class ToolError extends Error {
 export class PolicyRefusalError extends ToolError {
   constructor(decision: Extract<PolicyDecision, { allowed: false }>) {
     super(decision.code, `Payment refused by policy: ${decision.message}`);
-    this.name = 'PolicyRefusalError';
+    this.name = "PolicyRefusalError";
   }
 }
 
@@ -48,8 +58,8 @@ export class PaymentStepError extends ToolError {
   readonly summary: Record<string, unknown>;
 
   constructor(message: string, summary: Record<string, unknown>) {
-    super('PAYMENT_FAILED', message);
-    this.name = 'PaymentStepError';
+    super("PAYMENT_FAILED", message);
+    this.name = "PaymentStepError";
     this.summary = summary;
   }
 }
@@ -83,13 +93,13 @@ export interface AgentServiceOptions {
   walletAddress: string;
   client: Pick<
     BridgeletClient,
-    | 'getAccount'
-    | 'createAccount'
-    | 'rotateClaimLink'
-    | 'listAccounts'
-    | 'listAllAccounts'
+    | "getAccount"
+    | "createAccount"
+    | "rotateClaimLink"
+    | "listAccounts"
+    | "listAllAccounts"
   >;
-  payments: Pick<StellarPayments, 'pay'>;
+  payments: Pick<StellarPayments, "pay">;
   delivery: DeliveryAdapter;
   stateDir?: string;
   stateStore?: AgentStateStore;
@@ -103,9 +113,9 @@ export interface AgentServiceOptions {
 }
 
 type ReserveBudgetOutcome =
-  | { kind: 'reserved'; reservation: ReservationRecord }
-  | { kind: 'pending_approval'; requestId: string }
-  | { kind: 'expired_approval'; requestId: string };
+  | { kind: "reserved"; reservation: ReservationRecord }
+  | { kind: "pending_approval"; requestId: string }
+  | { kind: "expired_approval"; requestId: string };
 
 function assetDisplay(asset: string): string {
   try {
@@ -118,7 +128,10 @@ function assetDisplay(asset: string): string {
 function isoTimestamp(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    throw new ToolError('INVALID_RESPONSE', 'Bridgelet SDK returned an invalid timestamp');
+    throw new ToolError(
+      "INVALID_RESPONSE",
+      "Bridgelet SDK returned an invalid timestamp",
+    );
   }
   return date.toISOString();
 }
@@ -136,13 +149,13 @@ const AUDIT_DOMAIN_PATTERN =
 const AUDIT_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 function auditAmount(value: unknown): string | undefined {
-  return typeof value === 'string' && /^\d+(?:\.\d{1,7})?$/.test(value)
+  return typeof value === "string" && /^\d+(?:\.\d{1,7})?$/.test(value)
     ? value
     : undefined;
 }
 
 function auditAsset(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
+  if (typeof value !== "string") return undefined;
   try {
     return parseAsset(value).canonical;
   } catch {
@@ -151,29 +164,29 @@ function auditAsset(value: unknown): string | undefined {
 }
 
 function auditIdentifier(value: unknown): string | undefined {
-  return typeof value === 'string' && AUDIT_IDENTIFIER_PATTERN.test(value)
+  return typeof value === "string" && AUDIT_IDENTIFIER_PATTERN.test(value)
     ? value
     : undefined;
 }
 
 function auditRecipientDomain(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
+  if (typeof value !== "string") return undefined;
   const normalized = value.trim().toLowerCase();
-  const at = normalized.lastIndexOf('@');
+  const at = normalized.lastIndexOf("@");
   if (at < 0) return undefined;
   const domain = normalized.slice(at + 1);
   return AUDIT_DOMAIN_PATTERN.test(domain) ? domain : undefined;
 }
 
 function auditDetailsFromInput(input: unknown): ToolAuditDetails {
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return {};
   }
   const record = input as Record<string, unknown>;
-  const amount = auditAmount(record['amount']);
-  const asset = auditAsset(record['asset']);
-  const recipientDomain = auditRecipientDomain(record['recipient_email']);
-  const accountId = auditIdentifier(record['accountId']);
+  const amount = auditAmount(record["amount"]);
+  const asset = auditAsset(record["asset"]);
+  const recipientDomain = auditRecipientDomain(record["recipient_email"]);
+  const accountId = auditIdentifier(record["accountId"]);
   return {
     ...(amount !== undefined ? { amount } : {}),
     ...(asset !== undefined ? { asset } : {}),
@@ -183,14 +196,14 @@ function auditDetailsFromInput(input: unknown): ToolAuditDetails {
 }
 
 function mergeAuditResult(details: ToolAuditDetails, result: unknown): void {
-  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) {
     return;
   }
   const record = result as Record<string, unknown>;
-  details.amount ??= auditAmount(record['amount']);
-  details.asset ??= auditAsset(record['asset']);
-  details.accountId ??= auditIdentifier(record['accountId']);
-  details.requestId ??= auditIdentifier(record['requestId']);
+  details.amount ??= auditAmount(record["amount"]);
+  details.asset ??= auditAsset(record["asset"]);
+  details.accountId ??= auditIdentifier(record["accountId"]);
+  details.requestId ??= auditIdentifier(record["requestId"]);
 }
 
 function setAuditRecipient(details: ToolAuditDetails, email: string): void {
@@ -199,16 +212,16 @@ function setAuditRecipient(details: ToolAuditDetails, email: string): void {
 
 function auditReasonForError(error: unknown): string {
   if (error instanceof ToolError) return error.code;
-  if (error instanceof BridgeletApiError) return 'SDK_ERROR';
-  if (error instanceof StellarPaymentError) return 'PAYMENT_FAILED';
-  return 'INTERNAL_ERROR';
+  if (error instanceof BridgeletApiError) return "SDK_ERROR";
+  if (error instanceof StellarPaymentError) return "PAYMENT_FAILED";
+  return "INTERNAL_ERROR";
 }
 
 export class AgentService {
   private readonly policy: Policy;
   private readonly walletAddress: string;
-  private readonly client: AgentServiceOptions['client'];
-  private readonly payments: AgentServiceOptions['payments'];
+  private readonly client: AgentServiceOptions["client"];
+  private readonly payments: AgentServiceOptions["payments"];
   private readonly delivery: DeliveryAdapter;
   private readonly stateStore: AgentStateStore;
   private readonly auditLog: AuditLog;
@@ -221,14 +234,14 @@ export class AgentService {
 
   constructor(options: AgentServiceOptions) {
     if (options.walletAddress.length === 0) {
-      throw new ToolError('CONFIG_ERROR', 'Agent wallet address is required');
+      throw new ToolError("CONFIG_ERROR", "Agent wallet address is required");
     }
     const reservationTtlMs =
       options.reservationTtlMs ?? DEFAULT_RESERVATION_TTL_MS;
     if (!Number.isFinite(reservationTtlMs) || reservationTtlMs <= 0) {
       throw new ToolError(
-        'CONFIG_ERROR',
-        'reservationTtlMs must be a positive number of milliseconds',
+        "CONFIG_ERROR",
+        "reservationTtlMs must be a positive number of milliseconds",
       );
     }
     this.policy = options.policy;
@@ -253,204 +266,226 @@ export class AgentService {
     return this.auditLog;
   }
 
-  async createPayment(input: CreatePaymentInput): Promise<Record<string, unknown>> {
-    return this.runAudited('create_payment', input, async (_details) => {
+  async createPayment(
+    input: CreatePaymentInput,
+  ): Promise<Record<string, unknown>> {
+    return this.runAudited("create_payment", input, async (_details) => {
       let amountStroops: bigint;
-    let parsedAsset: ReturnType<typeof parseAsset>;
-    try {
-      amountStroops = parseAmountToStroops(input.amount);
-      parsedAsset = parseAsset(input.asset);
-    } catch (error) {
-      throw new ToolError(
-        'INVALID_INPUT',
-        error instanceof Error ? error.message : 'Invalid payment input',
-      );
-    }
-    const expiresInHours = input.expires_in_hours ?? this.policy.defaultExpiryHours;
-
-    if (!Number.isFinite(expiresInHours) || expiresInHours < 1) {
-      throw new ToolError(
-        'INVALID_INPUT',
-        'expires_in_hours must be at least 1 hour',
-      );
-    }
-    if (expiresInHours > this.policy.maxExpiryHours) {
-      throw new PolicyRefusalError({
-        allowed: false,
-        code: 'EXPIRY_TOO_LONG',
-        message: `Expiry exceeds the policy maximum of ${this.policy.maxExpiryHours} hours`,
-      });
-    }
-    if (
-      typeof input.recipient_email !== 'string' ||
-      input.recipient_email.length > 254 ||
-      !EMAIL_PATTERN.test(input.recipient_email)
-    ) {
-      throw new ToolError('INVALID_INPUT', 'recipient_email must be a valid email address');
-    }
-    if (
-      input.reason !== undefined &&
-      (typeof input.reason !== 'string' || input.reason.length > 500)
-    ) {
-      throw new ToolError('INVALID_INPUT', 'reason must be a string of at most 500 characters');
-    }
-
-    const requestFingerprint = paymentRequestFingerprint({
-      walletAddress: this.walletAddress,
-      amountStroops,
-      asset: parsedAsset.canonical,
-      recipientEmail: input.recipient_email,
-      expiresInHours,
-    });
-    const storedRequest: StoredPaymentRequest = {
-      amount: input.amount,
-      asset: parsedAsset.canonical,
-      recipientEmail: input.recipient_email,
-      expiresInHours,
-      ...(input.reason !== undefined ? { reason: input.reason } : {}),
-    };
-
-    const staticDecision = evaluatePolicy(this.policy, {
-      amountStroops,
-      asset: parsedAsset.canonical,
-      recipientEmail: input.recipient_email,
-      expiresInHours,
-      spentTodayStroops: 0n,
-      reservedStroops: 0n,
-    });
-    let requiresApproval = false;
-    if (!staticDecision.allowed) {
-      if (staticDecision.code !== 'APPROVAL_REQUIRED') {
-        throw new PolicyRefusalError(staticDecision);
-      }
-      requiresApproval = true;
-    }
-
-    const budgetOutcome = await this.reserveBudget({
-      amountStroops,
-      asset: parsedAsset.canonical,
-      recipientEmail: input.recipient_email,
-      expiresInHours,
-      ...(requiresApproval
-        ? {
-            approval: {
-              fingerprint: requestFingerprint,
-              request: storedRequest,
-            },
-          }
-        : {}),
-    });
-    if (budgetOutcome.kind === 'pending_approval') {
-      return this.pendingApprovalResult(
-        budgetOutcome.requestId,
-        input,
-        parsedAsset.canonical,
-        expiresInHours,
-      );
-    }
-    if (budgetOutcome.kind === 'expired_approval') {
-      throw new PolicyRefusalError({
-        allowed: false,
-        code: 'APPROVAL_EXPIRED',
-        message:
-          'The previous approval has expired; a new human approval is required',
-      });
-    }
-    const reservation = budgetOutcome.reservation;
-
-    try {
-      const requestId = this.newRequestId();
-      const expiresInSeconds = Math.round(expiresInHours * 3600);
-      if (expiresInSeconds < 3600 || expiresInSeconds > 2_592_000) {
+      let parsedAsset: ReturnType<typeof parseAsset>;
+      try {
+        amountStroops = parseAmountToStroops(input.amount);
+        parsedAsset = parseAsset(input.asset);
+      } catch (error) {
         throw new ToolError(
-          'INVALID_INPUT',
-          'expires_in_hours must resolve to between 1 hour and 30 days',
+          "INVALID_INPUT",
+          error instanceof Error ? error.message : "Invalid payment input",
+        );
+      }
+      const expiresInHours =
+        input.expires_in_hours ?? this.policy.defaultExpiryHours;
+
+      if (!Number.isFinite(expiresInHours) || expiresInHours < 1) {
+        throw new ToolError(
+          "INVALID_INPUT",
+          "expires_in_hours must be at least 1 hour",
+        );
+      }
+      if (expiresInHours > this.policy.maxExpiryHours) {
+        throw new PolicyRefusalError({
+          allowed: false,
+          code: "EXPIRY_TOO_LONG",
+          message: `Expiry exceeds the policy maximum of ${this.policy.maxExpiryHours} hours`,
+        });
+      }
+      if (
+        typeof input.recipient_email !== "string" ||
+        input.recipient_email.length > 254 ||
+        !EMAIL_PATTERN.test(input.recipient_email)
+      ) {
+        throw new ToolError(
+          "INVALID_INPUT",
+          "recipient_email must be a valid email address",
+        );
+      }
+      if (
+        input.reason !== undefined &&
+        (typeof input.reason !== "string" || input.reason.length > 500)
+      ) {
+        throw new ToolError(
+          "INVALID_INPUT",
+          "reason must be a string of at most 500 characters",
         );
       }
 
-      const createRequest: CreateAccountRequest = {
-        fundingSource: this.walletAddress,
-        recovery_address: this.walletAddress,
+      const requestFingerprint = paymentRequestFingerprint({
+        walletAddress: this.walletAddress,
+        amountStroops,
+        asset: parsedAsset.canonical,
+        recipientEmail: input.recipient_email,
+        expiresInHours,
+      });
+      const storedRequest: StoredPaymentRequest = {
         amount: input.amount,
-        asset_code: parsedAsset.isNative ? 'native' : parsedAsset.code,
-        ...(parsedAsset.isNative ? {} : { asset_issuer: parsedAsset.issuer }),
-        expiresIn: expiresInSeconds,
-        metadata: {
-          source: 'agent-mcp',
-          requestId,
-          ...(input.reason ? { reason: input.reason } : {}),
-        },
+        asset: parsedAsset.canonical,
+        recipientEmail: input.recipient_email,
+        expiresInHours,
+        ...(input.reason !== undefined ? { reason: input.reason } : {}),
       };
 
-      const account = await this.client.createAccount(createRequest, requestId);
-      const summary = this.summaryFor(account, parsedAsset.canonical);
+      const staticDecision = evaluatePolicy(this.policy, {
+        amountStroops,
+        asset: parsedAsset.canonical,
+        recipientEmail: input.recipient_email,
+        expiresInHours,
+        spentTodayStroops: 0n,
+        reservedStroops: 0n,
+      });
+      let requiresApproval = false;
+      if (!staticDecision.allowed) {
+        if (staticDecision.code !== "APPROVAL_REQUIRED") {
+          throw new PolicyRefusalError(staticDecision);
+        }
+        requiresApproval = true;
+      }
 
-      if (!account.claimUrl) {
-        throw new ToolError(
-          'INVALID_RESPONSE',
-          'Bridgelet SDK did not return a claim URL for the new account',
+      const budgetOutcome = await this.reserveBudget({
+        amountStroops,
+        asset: parsedAsset.canonical,
+        recipientEmail: input.recipient_email,
+        expiresInHours,
+        ...(requiresApproval
+          ? {
+              approval: {
+                fingerprint: requestFingerprint,
+                request: storedRequest,
+              },
+            }
+          : {}),
+      });
+      if (budgetOutcome.kind === "pending_approval") {
+        return this.pendingApprovalResult(
+          budgetOutcome.requestId,
+          input,
+          parsedAsset.canonical,
+          expiresInHours,
         );
       }
+      if (budgetOutcome.kind === "expired_approval") {
+        throw new PolicyRefusalError({
+          allowed: false,
+          code: "APPROVAL_EXPIRED",
+          message:
+            "The previous approval has expired; a new human approval is required",
+        });
+      }
+      const reservation = budgetOutcome.reservation;
 
       try {
-        await this.payments.pay({
-          destination: account.publicKey,
-          asset: parsedAsset.canonical,
+        const requestId = this.newRequestId();
+        const expiresInSeconds = Math.round(expiresInHours * 3600);
+        if (expiresInSeconds < 3600 || expiresInSeconds > 2_592_000) {
+          throw new ToolError(
+            "INVALID_INPUT",
+            "expires_in_hours must resolve to between 1 hour and 30 days",
+          );
+        }
+
+        const createRequest: CreateAccountRequest = {
+          fundingSource: this.walletAddress,
+          recovery_address: this.walletAddress,
           amount: input.amount,
-        });
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : 'Unknown payment error';
-        throw new PaymentStepError(
-          `Payment failed after account ${account.accountId} was created: ${detail}. ` +
-            'The account will expire and funds will be reclaimed to the agent address; do not retry blindly.',
-          {
-            ...summary,
-            payment: 'failed',
-            delivery: 'not_attempted',
+          ...(parsedAsset.isNative
+            ? {}
+            : {
+                asset_code: parsedAsset.code,
+                asset_issuer: parsedAsset.issuer,
+              }),
+          expiresIn: expiresInSeconds,
+          metadata: {
+            source: "agent-mcp",
+            requestId,
+            ...(input.reason ? { reason: input.reason } : {}),
           },
+        };
+
+        const account = await this.client.createAccount(
+          createRequest,
+          requestId,
         );
+        const summary = this.summaryFor(account, parsedAsset.canonical);
+
+        if (!account.claimUrl) {
+          throw new ToolError(
+            "INVALID_RESPONSE",
+            "Bridgelet SDK did not return a claim URL for the new account",
+          );
+        }
+
+        try {
+          await this.payments.pay({
+            destination: account.publicKey,
+            asset: parsedAsset.canonical,
+            amount: input.amount,
+          });
+        } catch (error) {
+          const detail =
+            error instanceof Error ? error.message : "Unknown payment error";
+          throw new PaymentStepError(
+            `Payment failed after account ${account.accountId} was created: ${detail}. ` +
+              "The account will expire and funds will be reclaimed to the agent address; do not retry blindly.",
+            {
+              ...summary,
+              payment: "failed",
+              delivery: "not_attempted",
+            },
+          );
+        }
+
+        await this.stateStore.rememberDeliveryRecipient({
+          accountId: account.accountId,
+          recipientEmail: input.recipient_email,
+          amount: account.amount,
+          assetCode: parsedAsset.code,
+          createdAt: this.now(),
+        });
+
+        const delivery = await this.delivery.deliver({
+          claimUrl: account.claimUrl,
+          recipientEmail: input.recipient_email,
+          amount: account.amount,
+          assetCode: parsedAsset.code,
+        });
+
+        return {
+          ...summary,
+          delivery: delivery.status,
+          ...(delivery.status === "failed" && delivery.reason
+            ? { deliveryReason: delivery.reason }
+            : {}),
+        };
+      } finally {
+        await this.releaseBudget(reservation);
       }
-
-      await this.stateStore.rememberDeliveryRecipient({
-        accountId: account.accountId,
-        recipientEmail: input.recipient_email,
-        amount: account.amount,
-        assetCode: parsedAsset.code,
-        createdAt: this.now(),
-      });
-
-      const delivery = await this.delivery.deliver({
-        claimUrl: account.claimUrl,
-        recipientEmail: input.recipient_email,
-        amount: account.amount,
-        assetCode: parsedAsset.code,
-      });
-
-      return {
-        ...summary,
-        delivery: delivery.status,
-        ...(delivery.status === 'failed' && delivery.reason
-          ? { deliveryReason: delivery.reason }
-          : {}),
-      };
-    } finally {
-      await this.releaseBudget(reservation);
-    }
     });
   }
 
   async resendClaimEmail(
     input: ResendClaimEmailInput,
   ): Promise<Record<string, unknown>> {
-    return this.runAudited('resend_claim_email', input, async (details) => {
+    return this.runAudited("resend_claim_email", input, async (details) => {
       if (!ACCOUNT_ID_PATTERN.test(input.accountId)) {
-        throw new ToolError('INVALID_INPUT', 'accountId is not a valid account identifier');
+        throw new ToolError(
+          "INVALID_INPUT",
+          "accountId is not a valid account identifier",
+        );
       }
-      const recipient = await this.stateStore.getDeliveryRecipient(input.accountId);
+      const recipient = await this.stateStore.getDeliveryRecipient(
+        input.accountId,
+      );
       if (!recipient) {
         throw new ToolError(
-          'RECIPIENT_NOT_FOUND',
-          'No recipient email is recorded for this account; create the payment first',
+          "RECIPIENT_NOT_FOUND",
+          "No recipient email is recorded for this account; create the payment first",
         );
       }
       setAuditRecipient(details, recipient.recipientEmail);
@@ -459,19 +494,19 @@ export class AgentService {
       if (!isRecipientAllowed(this.policy, recipient.recipientEmail)) {
         throw new PolicyRefusalError({
           allowed: false,
-          code: 'RECIPIENT_NOT_ALLOWED',
+          code: "RECIPIENT_NOT_ALLOWED",
           message:
             this.policy.allowedRecipients.length === 0
-              ? 'No recipients are allowed by policy'
-              : 'Recipient is not allowed by policy',
+              ? "No recipients are allowed by policy"
+              : "Recipient is not allowed by policy",
         });
       }
 
       const rotated = await this.client.rotateClaimLink(input.accountId);
       if (!rotated.claimUrl) {
         throw new ToolError(
-          'INVALID_RESPONSE',
-          'Bridgelet SDK did not return a claim URL for the new account',
+          "INVALID_RESPONSE",
+          "Bridgelet SDK did not return a claim URL for the new account",
         );
       }
       const delivery = await this.delivery.deliver({
@@ -483,17 +518,22 @@ export class AgentService {
       return {
         accountId: input.accountId,
         delivery: delivery.status,
-        ...(delivery.status === 'failed' && delivery.reason
+        ...(delivery.status === "failed" && delivery.reason
           ? { deliveryReason: delivery.reason }
           : {}),
       };
     });
   }
 
-  async getPaymentStatus(input: PaymentStatusInput): Promise<Record<string, unknown>> {
-    return this.runAudited('get_payment_status', input, async () => {
+  async getPaymentStatus(
+    input: PaymentStatusInput,
+  ): Promise<Record<string, unknown>> {
+    return this.runAudited("get_payment_status", input, async () => {
       if (!ACCOUNT_ID_PATTERN.test(input.accountId)) {
-        throw new ToolError('INVALID_INPUT', 'accountId is not a valid account identifier');
+        throw new ToolError(
+          "INVALID_INPUT",
+          "accountId is not a valid account identifier",
+        );
       }
       const account = await this.client.getAccount(input.accountId);
       return {
@@ -505,12 +545,14 @@ export class AgentService {
     });
   }
 
-  async listPayments(input: ListPaymentsInput = {}): Promise<Record<string, unknown>> {
-    return this.runAudited('list_payments', input, async () => {
+  async listPayments(
+    input: ListPaymentsInput = {},
+  ): Promise<Record<string, unknown>> {
+    return this.runAudited("list_payments", input, async () => {
       const limit = input.limit ?? 20;
       if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT) {
         throw new ToolError(
-          'INVALID_INPUT',
+          "INVALID_INPUT",
           `limit must be an integer between 1 and ${MAX_LIST_LIMIT}`,
         );
       }
@@ -529,7 +571,7 @@ export class AgentService {
   }
 
   async getBudget(): Promise<Record<string, unknown>> {
-    return this.runAudited('get_budget', {}, async () => {
+    return this.runAudited("get_budget", {}, async () => {
       const accounts = await this.client.listAllAccounts();
       const spent = this.spendByAsset(accounts);
       const activeReservations = await this.stateStore.getActiveReservations(
@@ -572,15 +614,17 @@ export class AgentService {
     });
   }
 
-  async listAudit(input: ListAuditInput = {}): Promise<Record<string, unknown>> {
+  async listAudit(
+    input: ListAuditInput = {},
+  ): Promise<Record<string, unknown>> {
     return this.runAudited(
-      'list_audit',
+      "list_audit",
       input,
       async () => {
         const limit = input.limit ?? 20;
         if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT) {
           throw new ToolError(
-            'INVALID_INPUT',
+            "INVALID_INPUT",
             `limit must be an integer between 1 and ${MAX_LIST_LIMIT}`,
           );
         }
@@ -605,18 +649,18 @@ export class AgentService {
     try {
       if (!options.allowWhenPaused && this.pauseSwitch.isPaused()) {
         throw new ToolError(
-          'AGENT_PAUSED',
+          "AGENT_PAUSED",
           `Agent is paused; ${tool} is disabled until resumed with bridgelet-agent resume`,
         );
       }
       await this.enforceRateLimit(tool);
       const result = await operation(details);
       mergeAuditResult(details, result);
-      const needsApproval = result['status'] === 'approval_required';
+      const needsApproval = result["status"] === "approval_required";
       this.auditLog.recordDecision({
         tool,
-        decision: needsApproval ? 'needs_approval' : 'allowed',
-        reasonCode: needsApproval ? 'APPROVAL_REQUIRED' : 'ALLOWED',
+        decision: needsApproval ? "needs_approval" : "allowed",
+        reasonCode: needsApproval ? "APPROVAL_REQUIRED" : "ALLOWED",
         ...details,
       });
       return result;
@@ -626,7 +670,7 @@ export class AgentService {
       }
       this.auditLog.recordDecision({
         tool,
-        decision: 'refused',
+        decision: "refused",
         reasonCode: auditReasonForError(error),
         ...details,
       });
@@ -645,7 +689,7 @@ export class AgentService {
     });
     if (!allowed) {
       throw new ToolError(
-        'RATE_LIMITED',
+        "RATE_LIMITED",
         `Rate limit exceeded for ${tool}: at most ${limit.maxCalls} calls per ${limit.windowMs} ms`,
       );
     }
@@ -671,11 +715,11 @@ export class AgentService {
     expiresInHours: number,
   ): Record<string, unknown> {
     return {
-      status: 'approval_required',
-      code: 'APPROVAL_REQUIRED',
+      status: "approval_required",
+      code: "APPROVAL_REQUIRED",
       approvalRequired: true,
       requestId,
-      message: 'Payment needs human approval',
+      message: "Payment needs human approval",
       amount: input.amount,
       asset,
       recipient_email: input.recipient_email,
@@ -710,20 +754,20 @@ export class AgentService {
             id: approvalId,
             fingerprint: input.approval.fingerprint,
             request: { ...input.approval.request },
-            status: 'pending',
+            status: "pending",
             createdAt: now,
           };
           state.approvals.push(pending);
-          return { kind: 'pending_approval', requestId: pending.id };
+          return { kind: "pending_approval", requestId: pending.id };
         }
-        if (existing.status === 'pending') {
-          return { kind: 'pending_approval', requestId: existing.id };
+        if (existing.status === "pending") {
+          return { kind: "pending_approval", requestId: existing.id };
         }
         if (existing.expiresAt === undefined || existing.expiresAt <= now) {
           state.approvals = state.approvals.filter(
             (record) => record.id !== existing.id,
           );
-          return { kind: 'expired_approval', requestId: existing.id };
+          return { kind: "expired_approval", requestId: existing.id };
         }
         state.approvals = state.approvals.filter(
           (record) => record.id !== existing.id,
@@ -749,10 +793,7 @@ export class AgentService {
       });
       if (
         !decision.allowed &&
-        !(
-          input.approval !== undefined &&
-          decision.code === 'APPROVAL_REQUIRED'
-        )
+        !(input.approval !== undefined && decision.code === "APPROVAL_REQUIRED")
       ) {
         throw new PolicyRefusalError(decision);
       }
@@ -769,7 +810,7 @@ export class AgentService {
         expiresAt: now + this.reservationTtlMs,
       };
       state.reservations.push(reservation);
-      return { kind: 'reserved', reservation };
+      return { kind: "reserved", reservation };
     });
   }
 
@@ -798,8 +839,8 @@ export class AgentService {
         amount = parseDecimalToStroops(account.amount);
       } catch {
         throw new ToolError(
-          'INVALID_RESPONSE',
-          'Bridgelet SDK returned invalid spending history',
+          "INVALID_RESPONSE",
+          "Bridgelet SDK returned invalid spending history",
         );
       }
       spent.set(asset, (spent.get(asset) ?? 0n) + amount);

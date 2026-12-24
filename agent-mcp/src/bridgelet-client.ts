@@ -20,7 +20,7 @@ export interface CreateAccountRequest {
   fundingSource: string;
   recovery_address: string;
   amount: string;
-  asset_code: string;
+  asset_code?: string;
   asset_issuer?: string;
   expiresIn: number;
   metadata: Record<string, unknown>;
