@@ -48,7 +48,8 @@ Standalone stdio [Model Context Protocol](https://modelcontextprotocol.io/) serv
    | `AGENT_STELLAR_SECRET` | yes | Secret key of the configured agent wallet. Never logged or returned by a tool. |
    | `AGENT_POLICY_FILE` | yes | Path to the policy JSON file. Use an absolute path. |
    | `APP_URL` | yes | Frontend origin used for the server-side email API. |
-   | `AGENT_STATE_DIR` | no | Directory for persisted reservations and approval requests. Defaults to `~/.bridgelet-agent`. Use the same directory for the MCP server and the approval CLI. |
+   | `AGENT_DELIVERY_MODE` | no | `email` (default) sends claim links server-side through `${APP_URL}/api/send-email`; `none` is a dry-run mode that keeps payments intact and sends no email. |
+   | `AGENT_STATE_DIR` | no | Directory for persisted reservations, approval requests, delivery recipients, and redaction audit entries. Defaults to `~/.bridgelet-agent`. Use the same directory for the MCP server and the approval CLI. |
    | `AGENT_APPROVAL_TTL_MS` | no | Lifetime of an approval granted by the CLI, in milliseconds. Defaults to 15 minutes. |
 
 4. Build, then start the server with `node` directly. MCP stdio reserves stdout for protocol messages, so do not wrap the server in `npm start` in production client configs. Use absolute paths in the MCP client config:
@@ -101,6 +102,7 @@ Standalone stdio [Model Context Protocol](https://modelcontextprotocol.io/) serv
 | `get_payment_status { accountId }` | Returns `accountId`, `status`, `amount`, and `asset` for the sender's account. |
 | `list_payments { limit? }` | Lists the configured agent's sender-scoped payments with redacted fields. `limit` is 1-100 (default 20). |
 | `get_budget {}` | Returns each allowed asset's per-payment cap and rolling 24-hour `limit`, `spent`, `reserved`, and `remaining` amounts. |
+| `resend_claim_email { accountId }` | Rotates the payment claim link (the old link is cancelled), emails the new link server-side to the recipient recorded from the validated `create_payment` input after rechecking the policy allowlist, and returns only `accountId`, `delivery`, and an optional safe `deliveryReason`. It never returns either link. |
 
 `amount` is a positive decimal string with up to 7 decimal places. `expires_in_hours` is 1-720 and may be further restricted by the policy. `fundingSource` and `recovery_address` are not tool inputs; they are always derived from the configured agent keypair.
 
@@ -124,8 +126,9 @@ After approval, retrying the same `create_payment` call (matching amount, asset,
 - **Payments:** `create_payment` sends one Horizon payment for the exact requested amount to the new account's `publicKey`. It fails before submission when the agent has no trustline for an issued asset or insufficient balance. Horizon submissions are not retried automatically.
 - **Policy and state:** the policy file is read at startup and is never writable through a tool. State updates use a locked, atomic local state file shared by the server and approval CLI; stale in-flight reservations expire automatically. Invalid or missing policy files refuse server startup with a non-zero exit code.
 - **Payment-step failure:** if account creation succeeds but payment fails, the tool returns an error containing the account ID and relies on expiry and reclamation to return funds to the agent address. It does not send an email or blindly retry.
-- **Delivery:** the claim link is posted server-side to `${APP_URL}/api/send-email`; a failed delivery is reported as `delivery: "failed"` with a safe reason while the on-chain payment remains valid.
-- **Redaction:** the configured agent secret, JWTs, claim links, and sensitive keys are redacted from tool results, tool errors, and startup error messages. Startup failures are written to stderr and set a non-zero exit code.
+- **Delivery:** the claim link stays inside the MCP server process and is posted server-side to `${APP_URL}/api/send-email`. With `AGENT_DELIVERY_MODE=none`, the payment is created and funded on-chain while delivery returns `delivery: "none"` and no email is sent. A failed delivery is reported as `delivery: "failed"` with a safe reason while the on-chain payment remains valid.
+- **Resending:** `resend_claim_email` calls the sender-scoped SDK rotation endpoint, which cancels the old claim link, then emails the new link to the recipient stored locally from the validated `create_payment` input. The recipient must still pass the policy allowlist; the link itself is never returned or persisted.
+- **Redaction and audit:** the configured agent secret, JWTs, claim links, and sensitive keys are redacted from every tool result, tool error, audit entry, and startup error message. Each filter hit writes a safe JSON-line entry to `AGENT_STATE_DIR/audit.log` without the sensitive value. SDK error response bodies are mapped to short safe messages before leaving the server; startup failures are written to stderr and set a non-zero exit code.
 
 ## Development
 

@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BridgeletApiError } from '../src/bridgelet-client.js';
-import { Redactor } from '../src/redact.js';
+import { Redactor, type RedactionAuditEvent } from '../src/redact.js';
 import { createAgentServer } from '../src/server.js';
 import { AgentService } from '../src/service.js';
 
@@ -14,10 +14,13 @@ const JWT =
 
 const clients: Client[] = [];
 
-async function connect(service: Record<string, unknown>) {
+async function connect(
+  service: Record<string, unknown>,
+  redactor: Redactor = new Redactor([CANARY_SECRET]),
+) {
   const server = createAgentServer({
     service: service as unknown as AgentService,
-    redactor: new Redactor([CANARY_SECRET]),
+    redactor,
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'agent-mcp-test', version: '1.0.0' });
@@ -43,12 +46,13 @@ function toolText(result: {
 }
 
 describe('MCP tool registration and validation', () => {
-  it('registers exactly the four AGENT-1 tools', async () => {
+  it('registers the five agent tools', async () => {
     const client = await connect({
       createPayment: vi.fn(),
       getPaymentStatus: vi.fn(),
       listPayments: vi.fn(),
       getBudget: vi.fn(),
+      resendClaimEmail: vi.fn(),
     });
     const result = await client.listTools();
     expect(result.tools.map((tool) => tool.name).sort()).toEqual([
@@ -56,11 +60,19 @@ describe('MCP tool registration and validation', () => {
       'get_budget',
       'get_payment_status',
       'list_payments',
+      'resend_claim_email',
     ]);
     const create = result.tools.find((tool) => tool.name === 'create_payment');
     expect(create?.inputSchema).toMatchObject({
       additionalProperties: false,
       required: ['amount', 'asset', 'recipient_email'],
+    });
+    const resend = result.tools.find(
+      (tool) => tool.name === 'resend_claim_email',
+    );
+    expect(resend?.inputSchema).toMatchObject({
+      additionalProperties: false,
+      required: ['accountId'],
     });
   });
 
@@ -149,24 +161,32 @@ describe('MCP tool registration and validation', () => {
 });
 
 describe('MCP output and error redaction', () => {
-  it('redacts claim links, JWTs, and the configured secret from tool results', async () => {
-    const client = await connect({
-      createPayment: vi.fn(async () => ({
-        accountId: 'acc-1',
-        status: 'PENDING_PAYMENT',
-        amount: '1',
-        asset: 'XLM',
-        expiresAt: '2026-12-24T12:00:00.000Z',
-        delivery: 'sent',
-        claimUrl: CLAIM_URL,
-        secret: CANARY_SECRET,
-        token: JWT,
-        leaked: `${CLAIM_URL} ${CANARY_SECRET} ${JWT}`,
-      })),
-      getPaymentStatus: vi.fn(),
-      listPayments: vi.fn(),
-      getBudget: vi.fn(),
-    });
+  it('redacts claim links, JWTs, and the configured secret from tool results and audits the hit', async () => {
+    const auditEvents: RedactionAuditEvent[] = [];
+    const client = await connect(
+      {
+        createPayment: vi.fn(async () => ({
+          accountId: 'acc-1',
+          status: 'PENDING_PAYMENT',
+          amount: '1',
+          asset: 'XLM',
+          expiresAt: '2026-12-24T12:00:00.000Z',
+          delivery: 'sent',
+          claimUrl: CLAIM_URL,
+          secret: CANARY_SECRET,
+          token: JWT,
+          leaked: `${CLAIM_URL} ${CANARY_SECRET} ${JWT}`,
+        })),
+        getPaymentStatus: vi.fn(),
+        listPayments: vi.fn(),
+        getBudget: vi.fn(),
+        resendClaimEmail: vi.fn(),
+      },
+      new Redactor({
+        secrets: [CANARY_SECRET],
+        onAudit: (event) => auditEvents.push(event),
+      }),
+    );
 
     const result = await client.callTool({
       name: 'create_payment',
@@ -182,20 +202,42 @@ describe('MCP output and error redaction', () => {
     expect(text).not.toContain(JWT);
     expect(text).toContain('[redacted]');
     expect(text).toContain('acc-1');
+    expect(auditEvents).toHaveLength(1);
+    expect(auditEvents[0]).toMatchObject({
+      tool: 'create_payment',
+      phase: 'result',
+    });
+    expect(auditEvents[0]!.hits).toBeGreaterThanOrEqual(4);
+    expect(auditEvents[0]!.categories).toEqual(
+      expect.arrayContaining([
+        'sensitive_key',
+        'claim_url',
+        'secret',
+        'jwt',
+      ]),
+    );
   });
 
-  it('redacts the same sensitive values from tool errors', async () => {
-    const client = await connect({
-      createPayment: vi.fn(async () => {
-        throw new BridgeletApiError(
-          500,
-          `upstream leaked ${CANARY_SECRET} ${CLAIM_URL} ${JWT}`,
-        );
+  it('redacts the same sensitive values from tool errors and audits the hit', async () => {
+    const auditEvents: RedactionAuditEvent[] = [];
+    const client = await connect(
+      {
+        createPayment: vi.fn(async () => {
+          throw new BridgeletApiError(
+            500,
+            `upstream leaked ${CANARY_SECRET} ${CLAIM_URL} ${JWT}`,
+          );
+        }),
+        getPaymentStatus: vi.fn(),
+        listPayments: vi.fn(),
+        getBudget: vi.fn(),
+        resendClaimEmail: vi.fn(),
+      },
+      new Redactor({
+        secrets: [CANARY_SECRET],
+        onAudit: (event) => auditEvents.push(event),
       }),
-      getPaymentStatus: vi.fn(),
-      listPayments: vi.fn(),
-      getBudget: vi.fn(),
-    });
+    );
 
     const result = await client.callTool({
       name: 'create_payment',
@@ -211,5 +253,85 @@ describe('MCP output and error redaction', () => {
     expect(text).not.toContain(CANARY_SECRET);
     expect(text).not.toContain(JWT);
     expect(text).toContain('[redacted]');
+    expect(auditEvents).toHaveLength(1);
+    expect(auditEvents[0]).toMatchObject({
+      tool: 'create_payment',
+      phase: 'error',
+      categories: expect.arrayContaining(['claim_url', 'secret', 'jwt']),
+    });
+  });
+
+  it('filters and audits protocol-level validation errors before they reach the client', async () => {
+    const auditEvents: RedactionAuditEvent[] = [];
+    const client = await connect(
+      {
+        createPayment: vi.fn(),
+        getPaymentStatus: vi.fn(),
+        listPayments: vi.fn(),
+        getBudget: vi.fn(),
+        resendClaimEmail: vi.fn(),
+      },
+      new Redactor({
+        secrets: [CANARY_SECRET],
+        onAudit: (event) => auditEvents.push(event),
+      }),
+    );
+    const args: Record<string, unknown> = {
+      amount: '1',
+      asset: 'XLM',
+      recipient_email: 'recipient@example.com',
+    };
+    args[CLAIM_URL] = true;
+
+    const result = await client.callTool({
+      name: 'create_payment',
+      arguments: args,
+    });
+    const text = toolText(result as { content: Array<{ type: string; text?: string }> });
+    expect((result as { isError?: boolean }).isError).toBe(true);
+    expect(text).not.toContain(CLAIM_URL);
+    expect(text).toContain('[redacted]');
+    expect(auditEvents[0]).toMatchObject({
+      tool: 'create_payment',
+      phase: 'error',
+      categories: expect.arrayContaining(['claim_url']),
+    });
+  });
+
+  it('redacts resend results without returning either claim link and records an audit entry', async () => {
+    const auditEvents: RedactionAuditEvent[] = [];
+    const resendClaimEmail = vi.fn(async () => ({
+      accountId: 'acc-1',
+      delivery: 'sent',
+      claimUrl: CLAIM_URL,
+      leaked: JWT,
+    }));
+    const client = await connect(
+      {
+        createPayment: vi.fn(),
+        getPaymentStatus: vi.fn(),
+        listPayments: vi.fn(),
+        getBudget: vi.fn(),
+        resendClaimEmail,
+      },
+      new Redactor({
+        secrets: [CANARY_SECRET],
+        onAudit: (event) => auditEvents.push(event),
+      }),
+    );
+
+    const result = await client.callTool({
+      name: 'resend_claim_email',
+      arguments: { accountId: 'acc-1' },
+    });
+    const text = toolText(result as { content: Array<{ type: string; text?: string }> });
+    expect(resendClaimEmail).toHaveBeenCalledWith({ accountId: 'acc-1' });
+    expect(text).not.toContain(CLAIM_URL);
+    expect(text).not.toContain(JWT);
+    expect(text).toContain('[redacted]');
+    expect(auditEvents[0]).toMatchObject({
+      tool: 'resend_claim_email',
+      phase: 'result',
+    });
   });
 });

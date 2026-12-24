@@ -119,30 +119,23 @@ export function parseAccount(
   return account;
 }
 
+const SAFE_STATUS_HINTS: Record<number, string> = {
+  400: 'invalid request',
+  401: 'authentication failed',
+  403: 'not authorized',
+  404: 'not found',
+  409: 'conflict',
+  429: 'rate limited',
+};
+
 async function mapErrorResponse(
   response: Response,
   operation: string,
 ): Promise<BridgeletApiError> {
-  let detail = '';
-  try {
-    const body: unknown = await response.json();
-    if (isRecord(body)) {
-      const message = body['message'];
-      const error = body['error'];
-      if (typeof message === 'string') detail = message;
-      else if (Array.isArray(message)) {
-        detail = message.filter((item) => typeof item === 'string').join('; ');
-      } else if (typeof error === 'string') detail = error;
-    }
-  } catch {
-    // Do not include non-JSON response bodies in errors.
-  }
-
-  const compact = detail.replace(/\s+/g, ' ').trim().slice(0, 240);
-  const suffix = compact.length > 0 ? `: ${compact}` : '';
+  const hint = SAFE_STATUS_HINTS[response.status];
   return new BridgeletApiError(
     response.status,
-    `${operation} failed (HTTP ${response.status})${suffix}`,
+    `${operation} failed (HTTP ${response.status})${hint ? `: ${hint}` : ''}`,
   );
 }
 
@@ -202,6 +195,25 @@ export class BridgeletClient {
     return parseAccount(await this.readJson(response, 'Create payment'), {
       requireClaimUrl: true,
     });
+  }
+
+  async rotateClaimLink(accountId: string): Promise<{ claimUrl: string }> {
+    const response = await this.authorizedFetch(
+      `/accounts/${encodeURIComponent(accountId)}/claim-link`,
+      { method: 'POST' },
+    );
+    const raw = await this.readJson(response, 'Resend claim email');
+    if (
+      !isRecord(raw) ||
+      typeof raw['claimUrl'] !== 'string' ||
+      raw['claimUrl'].length === 0
+    ) {
+      throw new BridgeletApiError(
+        502,
+        'Bridgelet SDK returned an invalid claim link',
+      );
+    }
+    return { claimUrl: raw['claimUrl'] };
   }
 
   async listAccounts(limit = 20): Promise<BridgeletAccountList> {
