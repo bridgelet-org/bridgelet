@@ -54,10 +54,19 @@ export interface ApprovalRecord {
   expiresAt?: number;
 }
 
+export interface DeliveryRecipientRecord {
+  accountId: string;
+  recipientEmail: string;
+  amount: string;
+  assetCode: string;
+  createdAt: number;
+}
+
 export interface AgentState {
   version: 1;
   reservations: ReservationRecord[];
   approvals: ApprovalRecord[];
+  deliveryRecipients: DeliveryRecipientRecord[];
 }
 
 export interface PaymentRequestFingerprintInput {
@@ -69,7 +78,7 @@ export interface PaymentRequestFingerprintInput {
 }
 
 export function emptyAgentState(): AgentState {
-  return { version: 1, reservations: [], approvals: [] };
+  return { version: 1, reservations: [], approvals: [], deliveryRecipients: [] };
 }
 
 export function resolveStateDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -212,6 +221,21 @@ function parseApproval(raw: unknown): ApprovalRecord {
   return record;
 }
 
+function parseDeliveryRecipient(raw: unknown): DeliveryRecipientRecord {
+  if (!isRecord(raw)) {
+    throw new StateError(
+      'Agent state is malformed: delivery recipient must be an object',
+    );
+  }
+  return {
+    accountId: readString(raw, 'accountId'),
+    recipientEmail: readString(raw, 'recipientEmail'),
+    amount: readString(raw, 'amount'),
+    assetCode: readString(raw, 'assetCode'),
+    createdAt: readFiniteNumber(raw, 'createdAt'),
+  };
+}
+
 function parseAgentState(raw: unknown): AgentState {
   if (
     !isRecord(raw) ||
@@ -221,10 +245,20 @@ function parseAgentState(raw: unknown): AgentState {
   ) {
     throw new StateError('Agent state file is malformed');
   }
+  const rawRecipients = raw['deliveryRecipients'];
+  if (rawRecipients !== undefined && !Array.isArray(rawRecipients)) {
+    throw new StateError(
+      'Agent state is malformed: deliveryRecipients must be an array',
+    );
+  }
   return {
     version: 1,
     reservations: raw['reservations'].map(parseReservation),
     approvals: raw['approvals'].map(parseApproval),
+    deliveryRecipients:
+      rawRecipients === undefined
+        ? []
+        : rawRecipients.map(parseDeliveryRecipient),
   };
 }
 
@@ -275,6 +309,28 @@ export class AgentStateStore {
     return this.transaction((state) => {
       pruneExpiredReservations(state, now);
       return state.reservations.map((reservation) => ({ ...reservation }));
+    });
+  }
+
+  async rememberDeliveryRecipient(
+    record: DeliveryRecipientRecord,
+  ): Promise<void> {
+    await this.transaction((state) => {
+      state.deliveryRecipients = state.deliveryRecipients.filter(
+        (entry) => entry.accountId !== record.accountId,
+      );
+      state.deliveryRecipients.push({ ...record });
+    });
+  }
+
+  async getDeliveryRecipient(
+    accountId: string,
+  ): Promise<DeliveryRecipientRecord | null> {
+    return this.transaction((state) => {
+      const found = state.deliveryRecipients.find(
+        (entry) => entry.accountId === accountId,
+      );
+      return found ? { ...found } : null;
     });
   }
 

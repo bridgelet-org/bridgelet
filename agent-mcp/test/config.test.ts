@@ -38,8 +38,37 @@ describe('loadConfig', () => {
       stellarSecret: secret,
       policyFile: 'policy.json',
       appUrl: 'https://app.example.com',
+      deliveryMode: 'email',
       stateDir: join(homedir(), '.bridgelet-agent'),
     });
+  });
+
+  it('supports the none delivery mode for dry runs', () => {
+    const secret = Keypair.random().secret();
+    const config = loadConfig({
+      BRIDGELET_SDK_URL: 'https://sdk.example.com',
+      BRIDGELET_NETWORK: 'testnet',
+      AGENT_STELLAR_SECRET: secret,
+      AGENT_POLICY_FILE: 'policy.json',
+      APP_URL: 'https://app.example.com',
+      AGENT_DELIVERY_MODE: 'none',
+    });
+
+    expect(config.deliveryMode).toBe('none');
+  });
+
+  it('rejects an unsupported delivery mode', () => {
+    const secret = Keypair.random().secret();
+    expect(() =>
+      loadConfig({
+        BRIDGELET_SDK_URL: 'https://sdk.example.com',
+        BRIDGELET_NETWORK: 'testnet',
+        AGENT_STELLAR_SECRET: secret,
+        AGENT_POLICY_FILE: 'policy.json',
+        APP_URL: 'https://app.example.com',
+        AGENT_DELIVERY_MODE: 'sms',
+      }),
+    ).toThrow(/AGENT_DELIVERY_MODE/);
   });
 
   it('uses AGENT_STATE_DIR when provided', () => {

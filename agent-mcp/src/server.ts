@@ -55,6 +55,16 @@ export const getPaymentStatusInputSchema = z
   })
   .strict();
 
+export const resendClaimEmailInputSchema = z
+  .object({
+    accountId: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(ACCOUNT_ID_PATTERN, 'Invalid accountId'),
+  })
+  .strict();
+
 export const listPaymentsInputSchema = z
   .object({
     limit: z.number().int().min(1).max(100).optional(),
@@ -71,14 +81,19 @@ export interface AgentServerOptions {
 function successResult(
   redactor: Redactor,
   payload: Record<string, unknown>,
+  tool: string,
 ): CallToolResult {
-  const safe = redactor.redactValue(payload);
+  const safe = redactor.redactValue(payload, { tool, phase: 'result' });
   return {
     content: [{ type: 'text', text: JSON.stringify(safe, null, 2) }],
   };
 }
 
-function errorResult(redactor: Redactor, error: unknown): CallToolResult {
+function errorResult(
+  redactor: Redactor,
+  error: unknown,
+  tool: string,
+): CallToolResult {
   let payload: Record<string, unknown>;
 
   if (error instanceof PaymentStepError) {
@@ -103,11 +118,42 @@ function errorResult(redactor: Redactor, error: unknown): CallToolResult {
     payload = { error: 'Unexpected tool failure', code: 'INTERNAL_ERROR' };
   }
 
-  const safe = redactor.redactValue(payload);
+  const safe = redactor.redactValue(payload, { tool, phase: 'error' });
   return {
     isError: true,
     content: [{ type: 'text', text: JSON.stringify(safe, null, 2) }],
   };
+}
+
+async function invokeTool(
+  tool: string,
+  redactor: Redactor,
+  operation: () => Promise<Record<string, unknown>>,
+): Promise<CallToolResult> {
+  try {
+    return successResult(redactor, await operation(), tool);
+  } catch (error) {
+    return errorResult(redactor, error, tool);
+  }
+}
+
+function toolNameFromError(message: string): string {
+  const match = /for tool ([A-Za-z0-9_-]+)/.exec(message);
+  return match?.[1] ?? 'mcp';
+}
+
+function filterProtocolErrors(server: McpServer, redactor: Redactor): void {
+  const internal = server as unknown as {
+    createToolError: (message: string) => CallToolResult;
+  };
+  const originalCreateToolError = internal.createToolError.bind(server);
+  internal.createToolError = (message: string) =>
+    originalCreateToolError(
+      redactor.redactText(message, {
+        tool: toolNameFromError(message),
+        phase: 'error',
+      }),
+    );
 }
 
 export function createAgentServer(options: AgentServerOptions): McpServer {
@@ -116,6 +162,7 @@ export function createAgentServer(options: AgentServerOptions): McpServer {
     name: 'bridgelet-agent-mcp',
     version: '0.1.0',
   });
+  filterProtocolErrors(server, redactor);
 
   server.registerTool(
     'create_payment',
@@ -131,13 +178,8 @@ export function createAgentServer(options: AgentServerOptions): McpServer {
         openWorldHint: true,
       },
     },
-    async (args) => {
-      try {
-        return successResult(redactor, await service.createPayment(args));
-      } catch (error) {
-        return errorResult(redactor, error);
-      }
-    },
+    async (args) =>
+      invokeTool('create_payment', redactor, () => service.createPayment(args)),
   );
 
   server.registerTool(
@@ -153,13 +195,10 @@ export function createAgentServer(options: AgentServerOptions): McpServer {
         openWorldHint: true,
       },
     },
-    async (args) => {
-      try {
-        return successResult(redactor, await service.getPaymentStatus(args));
-      } catch (error) {
-        return errorResult(redactor, error);
-      }
-    },
+    async (args) =>
+      invokeTool('get_payment_status', redactor, () =>
+        service.getPaymentStatus(args),
+      ),
   );
 
   server.registerTool(
@@ -175,13 +214,8 @@ export function createAgentServer(options: AgentServerOptions): McpServer {
         openWorldHint: true,
       },
     },
-    async (args) => {
-      try {
-        return successResult(redactor, await service.listPayments(args));
-      } catch (error) {
-        return errorResult(redactor, error);
-      }
-    },
+    async (args) =>
+      invokeTool('list_payments', redactor, () => service.listPayments(args)),
   );
 
   server.registerTool(
@@ -198,13 +232,27 @@ export function createAgentServer(options: AgentServerOptions): McpServer {
         openWorldHint: true,
       },
     },
-    async () => {
-      try {
-        return successResult(redactor, await service.getBudget());
-      } catch (error) {
-        return errorResult(redactor, error);
-      }
+    async () => invokeTool('get_budget', redactor, () => service.getBudget()),
+  );
+
+  server.registerTool(
+    'resend_claim_email',
+    {
+      title: 'Resend a payment claim email',
+      description:
+        'Rotate the claim link for one payment, email the new link server-side to the recorded allowlisted recipient, and never return the link.',
+      inputSchema: resendClaimEmailInputSchema,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
     },
+    async (args) =>
+      invokeTool('resend_claim_email', redactor, () =>
+        service.resendClaimEmail(args),
+      ),
   );
 
   return server;

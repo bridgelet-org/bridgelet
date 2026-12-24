@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { formatStroops, parseAmountToStroops, parseAsset, parseDecimalToStroops } from './amount.js';
 import { BridgeletAccount, BridgeletClient, CreateAccountRequest } from './bridgelet-client.js';
 import { DeliveryAdapter } from './delivery.js';
-import { evaluatePolicy, Policy, PolicyDecision } from './policy.js';
+import { evaluatePolicy, isRecipientAllowed, Policy, PolicyDecision } from './policy.js';
 import {
   AgentStateStore,
   ApprovalRecord,
@@ -58,6 +58,10 @@ export interface PaymentStatusInput {
   accountId: string;
 }
 
+export interface ResendClaimEmailInput {
+  accountId: string;
+}
+
 export interface ListPaymentsInput {
   limit?: number;
 }
@@ -65,7 +69,14 @@ export interface ListPaymentsInput {
 export interface AgentServiceOptions {
   policy: Policy;
   walletAddress: string;
-  client: Pick<BridgeletClient, 'getAccount' | 'createAccount' | 'listAccounts' | 'listAllAccounts'>;
+  client: Pick<
+    BridgeletClient,
+    | 'getAccount'
+    | 'createAccount'
+    | 'rotateClaimLink'
+    | 'listAccounts'
+    | 'listAllAccounts'
+  >;
   payments: Pick<StellarPayments, 'pay'>;
   delivery: DeliveryAdapter;
   stateDir?: string;
@@ -282,6 +293,14 @@ export class AgentService {
         );
       }
 
+      await this.stateStore.rememberDeliveryRecipient({
+        accountId: account.accountId,
+        recipientEmail: input.recipient_email,
+        amount: account.amount,
+        assetCode: parsedAsset.code,
+        createdAt: this.now(),
+      });
+
       const delivery = await this.delivery.deliver({
         claimUrl: account.claimUrl,
         recipientEmail: input.recipient_email,
@@ -299,6 +318,52 @@ export class AgentService {
     } finally {
       await this.releaseBudget(reservation);
     }
+  }
+
+  async resendClaimEmail(
+    input: ResendClaimEmailInput,
+  ): Promise<Record<string, unknown>> {
+    if (!ACCOUNT_ID_PATTERN.test(input.accountId)) {
+      throw new ToolError('INVALID_INPUT', 'accountId is not a valid account identifier');
+    }
+    const recipient = await this.stateStore.getDeliveryRecipient(input.accountId);
+    if (!recipient) {
+      throw new ToolError(
+        'RECIPIENT_NOT_FOUND',
+        'No recipient email is recorded for this account; create the payment first',
+      );
+    }
+    if (!isRecipientAllowed(this.policy, recipient.recipientEmail)) {
+      throw new PolicyRefusalError({
+        allowed: false,
+        code: 'RECIPIENT_NOT_ALLOWED',
+        message:
+          this.policy.allowedRecipients.length === 0
+            ? 'No recipients are allowed by policy'
+            : 'Recipient is not allowed by policy',
+      });
+    }
+
+    const rotated = await this.client.rotateClaimLink(input.accountId);
+    if (!rotated.claimUrl) {
+      throw new ToolError(
+        'INVALID_RESPONSE',
+        'Bridgelet SDK did not return a claim URL for the new account',
+      );
+    }
+    const delivery = await this.delivery.deliver({
+      claimUrl: rotated.claimUrl,
+      recipientEmail: recipient.recipientEmail,
+      amount: recipient.amount,
+      assetCode: recipient.assetCode,
+    });
+    return {
+      accountId: input.accountId,
+      delivery: delivery.status,
+      ...(delivery.status === 'failed' && delivery.reason
+        ? { deliveryReason: delivery.reason }
+        : {}),
+    };
   }
 
   async getPaymentStatus(input: PaymentStatusInput): Promise<Record<string, unknown>> {
