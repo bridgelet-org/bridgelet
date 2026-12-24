@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parsePolicy, Policy, PolicyError } from './policy.js';
+import { resolveStateDir } from './state.js';
 
 export type BridgeletNetwork = 'testnet' | 'mainnet';
 
@@ -10,6 +11,7 @@ export interface AgentConfig {
   stellarSecret: string;
   policyFile: string;
   appUrl: string;
+  stateDir: string;
 }
 
 export class ConfigError extends Error {
@@ -74,6 +76,7 @@ export function loadConfig(
   const stellarSecret = requiredEnv(env, 'AGENT_STELLAR_SECRET');
   const policyFile = requiredEnv(env, 'AGENT_POLICY_FILE');
   const appUrl = validateUrl('APP_URL', requiredEnv(env, 'APP_URL'));
+  const stateDir = resolveStateDir(env);
 
   try {
     Keypair.fromSecret(stellarSecret);
@@ -89,6 +92,7 @@ export function loadConfig(
     stellarSecret,
     policyFile,
     appUrl,
+    stateDir,
   };
 }
 

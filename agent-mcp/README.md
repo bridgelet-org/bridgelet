@@ -29,14 +29,15 @@ Standalone stdio [Model Context Protocol](https://modelcontextprotocol.io/) serv
      "dailyBudget": { "XLM": "10" },
      "maxExpiryHours": 24,
      "defaultExpiryHours": 24,
-     "allowedRecipients": ["recipient@example.com", "example.org"]
+     "allowedRecipients": ["recipient@example.com", "example.org"],
+     "requireApprovalAbove": { "XLM": "4" }
    }
    ```
 
    - Issued assets use `CODE:ISSUER`, for example `USDC:GBBD...`.
-   - `allowedRecipients` accepts exact email addresses and domains (`example.org`, `@example.org`, or `*@example.org`).
-   - The optional `requireApprovalAbove` map sets per-asset approval thresholds. Because this server has no approval workflow, payments at or above a threshold are refused.
-   - Daily budgets cover a rolling 24-hour window and are calculated from the sender-scoped account list, plus in-process reservations for payments currently being created.
+   - `allowedRecipients` accepts exact email addresses and domains (`example.org`, `@example.org`, or `*@example.org`). An empty allowlist blocks every payment.
+   - The optional `requireApprovalAbove` map sets per-asset approval thresholds. Payments at or above a threshold are recorded as pending and move no money until a human approves the request out of band.
+   - Daily budgets cover a rolling 24-hour window and are calculated from the sender-scoped account list, plus a persistent reservation file for payments currently being created. Reservations prevent parallel `create_payment` calls from overspending and expire automatically if an in-flight process dies.
 
 3. Provide the required configuration through the environment. **No `.env` file is loaded automatically**; `.env.example` is only a template. Environment variables supplied by the MCP client are the normal deployment path.
 
@@ -47,6 +48,8 @@ Standalone stdio [Model Context Protocol](https://modelcontextprotocol.io/) serv
    | `AGENT_STELLAR_SECRET` | yes | Secret key of the configured agent wallet. Never logged or returned by a tool. |
    | `AGENT_POLICY_FILE` | yes | Path to the policy JSON file. Use an absolute path. |
    | `APP_URL` | yes | Frontend origin used for the server-side email API. |
+   | `AGENT_STATE_DIR` | no | Directory for persisted reservations and approval requests. Defaults to `~/.bridgelet-agent`. Use the same directory for the MCP server and the approval CLI. |
+   | `AGENT_APPROVAL_TTL_MS` | no | Lifetime of an approval granted by the CLI, in milliseconds. Defaults to 15 minutes. |
 
 4. Build, then start the server with `node` directly. MCP stdio reserves stdout for protocol messages, so do not wrap the server in `npm start` in production client configs. Use absolute paths in the MCP client config:
 
@@ -61,7 +64,8 @@ Standalone stdio [Model Context Protocol](https://modelcontextprotocol.io/) serv
            "BRIDGELET_NETWORK": "testnet",
            "AGENT_STELLAR_SECRET": "S...",
            "AGENT_POLICY_FILE": "/absolute/path/to/policy.json",
-           "APP_URL": "https://app.example.com"
+           "APP_URL": "https://app.example.com",
+           "AGENT_STATE_DIR": "/absolute/path/to/agent-state"
          }
        }
      }
@@ -81,7 +85,8 @@ Standalone stdio [Model Context Protocol](https://modelcontextprotocol.io/) serv
            "BRIDGELET_NETWORK": "testnet",
            "AGENT_STELLAR_SECRET": "S...",
            "AGENT_POLICY_FILE": "/absolute/path/to/policy.json",
-           "APP_URL": "http://localhost:3000"
+           "APP_URL": "http://localhost:3000",
+           "AGENT_STATE_DIR": "/absolute/path/to/agent-state"
          }
        }
      }
@@ -92,17 +97,32 @@ Standalone stdio [Model Context Protocol](https://modelcontextprotocol.io/) serv
 
 | Tool | Description |
 | --- | --- |
-| `create_payment { amount, asset, recipient_email, reason?, expires_in_hours? }` | Checks policy, signs in to the Bridgelet SDK, creates the account, pays the exact amount on Horizon, and requests email delivery. Returns `accountId`, `status`, `amount`, `asset`, `expiresAt`, and `delivery`; never returns the claim link. |
+| `create_payment { amount, asset, recipient_email, reason?, expires_in_hours? }` | Checks policy, signs in to the Bridgelet SDK, creates the account, pays the exact amount on Horizon, and requests email delivery. Returns `accountId`, `status`, `amount`, `asset`, `expiresAt`, and `delivery`; never returns the claim link. If human approval is required, moves no money and returns `status: "approval_required"`, `requestId`, and `message: "Payment needs human approval"` instead. |
 | `get_payment_status { accountId }` | Returns `accountId`, `status`, `amount`, and `asset` for the sender's account. |
 | `list_payments { limit? }` | Lists the configured agent's sender-scoped payments with redacted fields. `limit` is 1-100 (default 20). |
 | `get_budget {}` | Returns each allowed asset's per-payment cap and rolling 24-hour `limit`, `spent`, `reserved`, and `remaining` amounts. |
 
 `amount` is a positive decimal string with up to 7 decimal places. `expires_in_hours` is 1-720 and may be further restricted by the policy. `fundingSource` and `recovery_address` are not tool inputs; they are always derived from the configured agent keypair.
 
+## Human approvals
+
+When a payment meets or exceeds a `requireApprovalAbove` threshold, `create_payment` records a pending request in `AGENT_STATE_DIR` and returns without signing in, creating an account, paying, or emailing anyone. Retrying the same payment while it is pending returns the same request ID.
+
+A human can approve the request out of band by running the CLI against the same state directory:
+
+```sh
+npx bridgelet-agent approve <request-id>
+```
+
+If running from a local checkout, build first and run `node agent-mcp/dist/cli.js approve <request-id>` or use `npx` from a package installation. The CLI needs only `AGENT_STATE_DIR` (and optionally `AGENT_APPROVAL_TTL_MS`); it does not need the agent secret or policy file.
+
+After approval, retrying the same `create_payment` call (matching amount, asset, recipient, and expiry) consumes the approval, reserves the budget, and proceeds. Approvals expire (15 minutes by default) and are single-use; an expired approval is refused with `APPROVAL_EXPIRED`, after which a new request records a new pending approval. Changing any payment detail requires a separate approval.
+
 ## Behavior and safety
 
 - **Authentication:** the server signs the Bridgelet challenge with the agent key, caches the sender token, refreshes it shortly before expiry, and performs exactly one re-sign-in/retry after a 401.
 - **Payments:** `create_payment` sends one Horizon payment for the exact requested amount to the new account's `publicKey`. It fails before submission when the agent has no trustline for an issued asset or insufficient balance. Horizon submissions are not retried automatically.
+- **Policy and state:** the policy file is read at startup and is never writable through a tool. State updates use a locked, atomic local state file shared by the server and approval CLI; stale in-flight reservations expire automatically. Invalid or missing policy files refuse server startup with a non-zero exit code.
 - **Payment-step failure:** if account creation succeeds but payment fails, the tool returns an error containing the account ID and relies on expiry and reclamation to return funds to the agent address. It does not send an email or blindly retry.
 - **Delivery:** the claim link is posted server-side to `${APP_URL}/api/send-email`; a failed delivery is reported as `delivery: "failed"` with a safe reason while the on-chain payment remains valid.
 - **Redaction:** the configured agent secret, JWTs, claim links, and sensitive keys are redacted from tool results, tool errors, and startup error messages. Startup failures are written to stderr and set a non-zero exit code.
@@ -113,4 +133,4 @@ Standalone stdio [Model Context Protocol](https://modelcontextprotocol.io/) serv
 npm run test:watch
 ```
 
-Tests use Vitest with a stubbed Bridgelet SDK, stubbed Horizon, and an in-memory MCP transport. They cover challenge signing, token reuse/refresh/401 retry, policy enforcement and budget reservations, transaction construction for native and issued assets, the full create/pay/deliver flow, redaction with canary values, and strict input schemas.
+Tests use Vitest with a stubbed Bridgelet SDK, stubbed Horizon, and an in-memory MCP transport. They cover challenge signing, token reuse/refresh/401 retry, policy boundaries and table-driven rule checks, persistent budget reservations and parallel overspend prevention, approval CLI and expiry flows, transaction construction for native and issued assets, the full create/pay/deliver flow, redaction with canary values, and strict input schemas.
