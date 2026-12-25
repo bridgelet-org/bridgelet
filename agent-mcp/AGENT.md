@@ -16,13 +16,19 @@ npm run build
 node setup.mjs you@example.com
 ```
 
-The last command creates and funds a testnet wallet, writes a spending policy and prints your config.
+Replace `you@example.com` with **an email inbox you can open**. Claim emails go there (check spam), and the spending policy only allows payments to that address.
+
+The last command creates and funds a testnet wallet, writes the spending policy and prints your config.
 
 ## 2. Connect Claude Desktop
 
-1. Open **Settings → Desktop app → Extensions → Edit config**.
-2. Open `claude_desktop_config.json` and paste in the printed config. If the file already has content, add only the `mcpServers` entry.
-3. Quit Claude completely (tray icon → **Quit**) and reopen it.
+1. Click **☰** (top left) → **File** → **Settings** (or press **Ctrl + ,**; on macOS, **Cmd + ,**).
+2. Select **Desktop app**, scroll down to **Extensions** and click **Manage**.
+3. Under **Local MCP servers**, click **Edit config**. This opens the folder containing `claude_desktop_config.json`.
+4. Double-click the file to open it (choose Notepad or any text editor if asked).
+5. Paste in the config printed by `setup.mjs`. If the file already has content, keep it and add only the `mcpServers` section, separated by a comma. Save.
+6. Quit Claude completely (**☰ → File → Exit**) and reopen it.
+7. Return to **Extensions** and check that `bridgelet-agent` shows **Running**.
 
 ## 3. Try it
 
@@ -43,5 +49,13 @@ Payments from 4 to 5 XLM wait for human approval. Approve from `agent-mcp` with 
 | Server shows **Failed** | Check that the config is valid JSON, then fully restart Claude. |
 | `delivery: "failed"` | The payment exists, so don't send it again. Ask Claude to resend the claim email. |
 | Status shows `pending_payment` | Funding confirmation can take a few minutes on the hosted backend. Wait, then ask Claude to check the status again. Don't send the payment again. Claim once it shows `pending_claim`. |
+
+## Good to know
+
+- **Testnet only.** To claim with your own wallet, use a Stellar **testnet** address.
+- **Links expire after 24 hours** by default.
+- **Daily limit:** the agent can spend up to 20 XLM in 24 hours.
+- **Running `setup.mjs` again** creates a new wallet and overwrites the policy file. Replace the old config in Claude and restart it.
+- **No wallet? Use a passkey.** Open the claim link and choose **“No wallet? Create one with a passkey”** to create a testnet wallet and receive the funds, with no seed phrase.
 
 Testnet only and unaudited. Full details are in the [README](./README.md).
