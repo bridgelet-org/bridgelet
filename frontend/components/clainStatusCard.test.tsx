@@ -186,10 +186,23 @@ describe('ClaimStatusCard', () => {
 
   it('shows the claimed state', () => {
     render(<ClaimStatusCard status={AccountStatus.CLAIMED} />);
-    // "Payment already claimed" appears twice (card header + panel body),
-    // so scope to the header role instead of a plain text match.
     expect(screen.getByRole('heading', { name: 'Payment already claimed' })).toBeInTheDocument();
     expect(screen.getByText(/transferred to the recipient/i)).toBeInTheDocument();
+  });
+
+  it('shows a success state after this session claims the payment', () => {
+    render(
+      <ClaimStatusCard
+        status={AccountStatus.CLAIMED}
+        claimedByMe
+        sweepDestination={VALID_ADDRESS}
+        sweepTxHash={'a'.repeat(64)}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Payment claimed!' })).toBeInTheDocument();
+    expect(screen.queryByText('Payment already claimed')).not.toBeInTheDocument();
+    expect(screen.getByText('Claim complete')).toBeInTheDocument();
+    expect(screen.getByText(/swept to your wallet/i)).toBeInTheDocument();
   });
 
   // ─── EXPIRED ────────────────────────────────────────────────────────────

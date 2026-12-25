@@ -42,6 +42,8 @@ interface HarnessOptions {
   deliveryFails?: boolean;
   stateDir?: string;
   sdkFailureBody?: Record<string, unknown>;
+  getAccountStatuses?: string[];
+  getAccountError?: boolean;
 }
 
 const tempStateDirs: string[] = [];
@@ -102,6 +104,8 @@ function createHarness(options: HarnessOptions = {}) {
     existingAccounts: [] as Record<string, unknown>[],
     listedAccount: null as Record<string, unknown> | null,
     statusAccount: null as Record<string, unknown> | null,
+    getAccountCount: 0,
+    events: [] as string[],
   };
 
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -133,6 +137,7 @@ function createHarness(options: HarnessOptions = {}) {
     ) {
       state.usedAuthHeaders.push(requestHeaders(init).get('Authorization') ?? '');
       state.createBody = parseRequestBody(init);
+      state.events.push('createAccount');
       if (options.accountDelayMs) {
         await new Promise((resolve) => setTimeout(resolve, options.accountDelayMs));
       }
@@ -198,7 +203,26 @@ function createHarness(options: HarnessOptions = {}) {
       method === 'GET'
     ) {
       state.usedAuthHeaders.push(requestHeaders(init).get('Authorization') ?? '');
-      return jsonResponse(state.statusAccount ?? accountRecord());
+      state.getAccountCount += 1;
+      state.events.push('getAccount');
+      if (options.getAccountError) {
+        return jsonResponse({ message: 'SDK unavailable' }, 503);
+      }
+      const base = state.statusAccount ?? accountRecord();
+      const configuredStatus =
+        options.getAccountStatuses && options.getAccountStatuses.length > 0
+          ? options.getAccountStatuses[
+              Math.min(state.getAccountCount - 1, options.getAccountStatuses.length - 1)
+            ]
+          : undefined;
+      const accountId = decodeURIComponent(
+        url.pathname.slice('/accounts/'.length),
+      );
+      return jsonResponse({
+        ...base,
+        accountId,
+        ...(configuredStatus !== undefined ? { status: configuredStatus } : {}),
+      });
     }
 
     if (
@@ -218,6 +242,7 @@ function createHarness(options: HarnessOptions = {}) {
       url.pathname === '/transactions'
     ) {
       state.submitCount += 1;
+      state.events.push('pay');
       state.paymentXdr = new URLSearchParams(String(init?.body)).get('tx') ?? '';
       if (options.horizonFailure) {
         return jsonResponse(
@@ -241,6 +266,7 @@ function createHarness(options: HarnessOptions = {}) {
       method === 'POST'
     ) {
       state.emailCount += 1;
+      state.events.push('email');
       state.emailBody = parseRequestBody(init);
       if (options.deliveryFails) {
         return jsonResponse({ error: 'mail provider unavailable' }, 502);
@@ -733,6 +759,68 @@ describe('AgentService.createPayment', () => {
         XLM: { limit: '10', spent: '2', reserved: '0', remaining: '8' },
       },
     });
+  });
+});
+
+describe('AgentService payment confirmation wait', () => {
+  const payment: CreatePaymentInput = {
+    amount: '2',
+    asset: 'XLM',
+    recipient_email: 'recipient@example.com',
+  };
+
+  it('waits for pending_claim before sending the claim email', async () => {
+    const harness = createHarness({
+      getAccountStatuses: ['PENDING_PAYMENT', 'PENDING_PAYMENT', 'PENDING_CLAIM'],
+    });
+
+    const result = await harness.service.createPayment(payment);
+
+    expect(result).toMatchObject({
+      accountId: 'acc-new',
+      delivery: 'sent',
+    });
+    expect(result).not.toHaveProperty('deliveryNote');
+    expect(harness.state.getAccountCount).toBe(3);
+    expect(
+      harness.state.events.filter((event) => event === 'getAccount' || event === 'email'),
+    ).toEqual(['getAccount', 'getAccount', 'getAccount', 'email']);
+  });
+
+  it('still sends the claim email with a note when confirmation times out', async () => {
+    const harness = createHarness({
+      getAccountStatuses: ['PENDING_PAYMENT'],
+    });
+    const service = harness.createService({
+      confirmTimeoutMs: 40,
+      confirmPollIntervalMs: 5,
+    });
+
+    const result = await service.createPayment(payment);
+
+    expect(result).toMatchObject({
+      accountId: 'acc-new',
+      delivery: 'sent',
+      deliveryNote: 'payment still confirming',
+    });
+    expect(harness.state.getAccountCount).toBeGreaterThan(0);
+    expect(harness.state.emailCount).toBe(1);
+    expect(harness.state.events.at(-1)).toBe('email');
+  });
+
+  it('still sends the claim email with a note when the SDK errors during polling', async () => {
+    const harness = createHarness({ getAccountError: true });
+
+    const result = await harness.service.createPayment(payment);
+
+    expect(result).toMatchObject({
+      accountId: 'acc-new',
+      delivery: 'sent',
+      deliveryNote: 'payment still confirming',
+    });
+    expect(harness.state.getAccountCount).toBe(1);
+    expect(harness.state.emailCount).toBe(1);
+    expect(harness.state.events.at(-1)).toBe('email');
   });
 });
 

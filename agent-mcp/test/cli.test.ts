@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { AuditLog } from '../src/audit.js';
 import { runCli } from '../src/cli.js';
 import { PauseSwitch } from '../src/pause.js';
 import {
@@ -164,6 +165,83 @@ describe('bridgelet-agent CLI', () => {
     );
     expect(again.code).toBe(1);
     expect(again.stderr).toContain('expired');
+  });
+
+  it('records one safe approval audit entry when approval succeeds', async () => {
+    const stateDir = tempStateDir();
+    await createPending(stateDir, 'req-audit');
+
+    const result = await invoke(['approve', 'req-audit'], {
+      AGENT_STATE_DIR: stateDir,
+    });
+    expect(result.code).toBe(0);
+
+    const entries = new AuditLog(stateDir).list(100).entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      event: 'approval',
+      decision: 'allowed',
+      reasonCode: 'APPROVAL_GRANTED',
+      requestId: 'req-audit',
+      amount: '4',
+      asset: 'XLM',
+      recipientDomain: 'example.com',
+    });
+    expect(entries[0]).not.toHaveProperty('accountId');
+    const serialized = JSON.stringify(entries);
+    expect(serialized).not.toContain('recipient@example.com');
+    expect(serialized).not.toContain('invoice 42');
+  });
+
+  it('records a refused approval audit entry for unknown request ids', async () => {
+    const stateDir = tempStateDir();
+    const result = await invoke(['approve', 'missing-id'], {
+      AGENT_STATE_DIR: stateDir,
+    });
+    expect(result.code).toBe(1);
+
+    const entries = new AuditLog(stateDir).list(100).entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      event: 'approval',
+      decision: 'refused',
+      reasonCode: 'APPROVAL_REJECTED',
+      requestId: 'missing-id',
+    });
+    expect(entries[0]).not.toHaveProperty('amount');
+    expect(entries[0]).not.toHaveProperty('asset');
+    expect(entries[0]).not.toHaveProperty('recipientDomain');
+  });
+
+  it('records an expired approval audit entry', async () => {
+    const stateDir = tempStateDir();
+    await createPending(stateDir, 'req-late');
+    const approved = await invoke(
+      ['approve', 'req-late'],
+      { AGENT_STATE_DIR: stateDir, AGENT_APPROVAL_TTL_MS: '1000' },
+      BASE_NOW,
+    );
+    expect(approved.code).toBe(0);
+
+    const expired = await invoke(
+      ['approve', 'req-late'],
+      { AGENT_STATE_DIR: stateDir },
+      BASE_NOW + 1001,
+    );
+    expect(expired.code).toBe(1);
+
+    const entries = new AuditLog(stateDir).list(100).entries;
+    expect(entries).toHaveLength(2);
+    expect(entries[1]).toMatchObject({
+      event: 'approval',
+      decision: 'refused',
+      reasonCode: 'APPROVAL_EXPIRED',
+      requestId: 'req-late',
+      amount: '4',
+      asset: 'XLM',
+      recipientDomain: 'example.com',
+    });
+    expect(JSON.stringify(entries)).not.toContain('recipient@example.com');
   });
 
   it('pauses and resumes with a persistent state-directory flag', async () => {

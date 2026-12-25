@@ -159,7 +159,9 @@ test.describe('Passkey smart-account claim', () => {
 
     await page.getByRole('button', { name: /claim now/i }).click();
 
-    await expect(page.getByText('Payment claimed!')).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page.getByRole('heading', { name: 'Payment claimed!' }),
+    ).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('About your smart account')).toBeVisible();
     await expect(page.getByText('Smart account address')).toBeVisible();
     await expect(page.getByText(smartAccountAddress).last()).toBeVisible();

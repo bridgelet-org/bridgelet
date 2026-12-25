@@ -1,6 +1,6 @@
 // Usage (from agent-mcp, after `npm run build`): node setup.mjs you@example.com
 import { Keypair } from '@stellar/stellar-sdk';
-import { existsSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +47,24 @@ const config = {
     },
   },
 };
-console.log(`\nWallet: ${keypair.publicKey()}\nPolicy: ${policyFile}`);
-console.log('\nPaste this into your Claude Desktop config (it contains a secret; never commit it):\n');
-console.log(JSON.stringify(config, null, 2));
+const configFile = join(homedir(), 'bridgelet-agent-claude-config.json');
+writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`, {
+  encoding: 'utf8',
+  mode: 0o600,
+});
+try {
+  chmodSync(configFile, 0o600);
+} catch {
+  // Windows best-effort: the file is still written under the user's home.
+}
+console.log(`\nWallet: ${keypair.publicKey()}`);
+console.log(`Policy: ${policyFile}`);
+console.log(`Claude Desktop config: ${configFile}`);
+console.log(`\nThe config file contains your secret key and was written with owner-only permissions.
+Never share or commit it. Paste it into Claude Desktop:
+1. Open Claude Desktop's config file:
+   - Windows: %APPDATA%\\Claude\\claude_desktop_config.json
+   - macOS: ~/Library/Application Support/Claude/claude_desktop_config.json
+2. If that file is empty, paste the entire contents of ${configFile}.
+   If it already has content, add only the "mcpServers" section from ${configFile} inside the outer braces, separated by a comma.
+3. Quit Claude completely (File -> Exit) and reopen it.`);

@@ -583,7 +583,7 @@ function ClaimedPanel({
         </svg>
         <div>
           <p className="text-sm font-semibold text-blue-800 dark:text-blue-100">
-            {claimedByMe ? 'Payment claimed!' : 'Payment already claimed'}
+            {claimedByMe ? 'Claim complete' : 'Payment already claimed'}
           </p>
           <p className="text-xs text-blue-700 mt-0.5 dark:text-blue-200">
             {claimedByMe
@@ -816,6 +816,10 @@ export function ClaimStatusCard({
   sweepTxHash,
   sweepAmountStroops,
 }: ClaimStatusCardProps) {
+  const heading =
+    status === AccountStatus.CLAIMED && claimedByMe
+      ? 'Payment claimed!'
+      : HEADERS[status];
   return (
     <article
       aria-label={`Claim status: ${status}`}
@@ -826,7 +830,7 @@ export function ClaimStatusCard({
     >
       <header className="flex items-center justify-between">
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-          {HEADERS[status]}
+          {heading}
         </h2>
         <StatusBadge status={status} />
       </header>
