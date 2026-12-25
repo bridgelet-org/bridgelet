@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { resolveAppUrl } from '@/lib/env';
+import nodemailer from 'nodemailer';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -58,8 +59,7 @@ type ClaimEmail = {
 
 function buildEmail({ claimUrl, recipientName, amount, assetCode }: ClaimEmail) {
   const greeting = recipientName ? `Hi ${recipientName},` : 'Hello,';
-  const amountLine =
-    amount && assetCode ? ` for ${amount} ${assetCode}` : '';
+  const amountLine = amount && assetCode ? ` for ${amount} ${assetCode}` : '';
   const subject = "You've received a payment via Bridgelet";
 
   const html = `
@@ -88,19 +88,17 @@ export async function POST(request: Request) {
   const apiKey = process.env['RESEND_API_KEY'];
   const from = process.env['EMAIL_FROM'];
 
-  if (!apiKey || !from) {
-    return NextResponse.json(
-      { error: 'Email service not configured' },
-      { status: 501 },
-    );
+  const gmailUser = process.env['GMAIL_USER'];
+  const gmailPassword = process.env['GMAIL_APP_PASSWORD'];
+  const useGmail = Boolean(gmailUser && gmailPassword);
+
+  if (!useGmail && (!apiKey || !from)) {
+    return NextResponse.json({ error: 'Email service not configured' }, { status: 501 });
   }
 
   const appUrl = resolveAppUrl({ headers: request.headers });
   if (!appUrl) {
-    return NextResponse.json(
-      { error: 'App URL is not configured' },
-      { status: 503 },
-    );
+    return NextResponse.json({ error: 'App URL is not configured' }, { status: 503 });
   }
 
   if (isRateLimited(clientKey(request))) {
@@ -130,10 +128,7 @@ export async function POST(request: Request) {
   }
 
   if (!EMAIL_PATTERN.test(recipientEmail)) {
-    return NextResponse.json(
-      { error: 'A valid recipient email is required' },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: 'A valid recipient email is required' }, { status: 400 });
   }
 
   const { subject, html, text } = buildEmail({
@@ -149,10 +144,26 @@ export async function POST(request: Request) {
   const override = process.env['EMAIL_TO']?.trim();
   const replyTo = process.env['EMAIL_REPLY_TO']?.trim() || undefined;
 
-  const resend = new Resend(apiKey);
   try {
+    if (useGmail) {
+      const transport = nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: gmailUser, pass: gmailPassword },
+      });
+      const info = await transport.sendMail({
+        from: `Bridgelet <${gmailUser}>`,
+        to: override || recipientEmail,
+        subject,
+        html,
+        text,
+        replyTo,
+      });
+      return NextResponse.json({ success: true, id: info.messageId });
+    }
+
+    const resend = new Resend(apiKey);
     const result = await resend.emails.send({
-      from,
+      from: from as string,
       to: override || recipientEmail,
       subject,
       html,
