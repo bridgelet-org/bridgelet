@@ -43,11 +43,11 @@ Payments from 4 to 5 XLM wait for human approval. Approve from `agent-mcp` with 
 
 ## Troubleshooting
 
-| Problem | Fix |
-| --- | --- |
-| First request fails or is slow | The hosted backend may be waking up. Wait a minute, then check the payment list before sending again. |
-| Server shows **Failed** | Check that the config is valid JSON, then fully restart Claude. |
-| `delivery: "failed"` | The payment exists, so don't send it again. Ask Claude to resend the claim email. |
+| Problem                        | Fix                                                                                                                                                                                    |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First request fails or is slow | The hosted backend may be waking up. Wait a minute, then check the payment list before sending again.                                                                                  |
+| Server shows **Failed**        | Check that the config is valid JSON, then fully restart Claude.                                                                                                                        |
+| `delivery: "failed"`           | The payment exists, so don't send it again. Ask Claude to resend the claim email.                                                                                                      |
 | Status shows `pending_payment` | Funding confirmation can take a few minutes on the hosted backend. Wait, then ask Claude to check the status again. Don't send the payment again. Claim once it shows `pending_claim`. |
 
 ## Good to know
