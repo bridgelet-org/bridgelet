@@ -55,7 +55,7 @@ This is a hackathon/testnet implementation, not an audited production custody sy
 
 ## Prerequisites
 
-- Node.js 20.19+ (Node 22.12+ matches the `@stellar/stellar-sdk` engine requirement and avoids an upstream engine warning).
+- Node.js 20.19+ (Node 22.12+ recommended: matches the `@stellar/stellar-sdk` engine requirement and avoids an upstream engine warning).
 - A running Bridgelet SDK API on Stellar testnet and a frontend with the email endpoint configured.
 - A dedicated Stellar agent keypair funded on testnet. For issued assets, the agent wallet must already hold the asset from the same issuer it intends to pay.
 
@@ -148,7 +148,7 @@ Copy `agent-policy.example.json` to a path outside the repository and edit it fo
 | `maxExpiryHours` | yes | Maximum claim expiry, from 1 to 720 hours. |
 | `defaultExpiryHours` | no | Default when `create_payment` omits `expires_in_hours`. Defaults to `min(24, maxExpiryHours)` and cannot exceed `maxExpiryHours`. |
 | `allowedRecipients` | yes | Exact email addresses and/or domains (`example.org`, `@example.org`, or `*@example.org`). Matching is case-insensitive. An empty list blocks every payment. |
-| `requireApprovalAbove` | no | Per-asset threshold map. Payments at or above a threshold return `status: "approval_required"` and move no money until a human approves. |
+| `requireApprovalAbove` | no | Per-asset threshold map. Payments at or above (inclusive) a threshold return `status: "approval_required"` and move no money until a human approves. Approvals expire after 15 minutes by default (`AGENT_APPROVAL_TTL_MS`). |
 | `rateLimits` | no | Map of tool name to `{ "maxCalls": number, "windowMs": milliseconds }`. When omitted, `create_payment` defaults to 10 calls per hour. Set `{}` to disable defaults, or configure tools explicitly. |
 
 Notes:
@@ -282,6 +282,8 @@ If running from a local checkout, build first and run `node agent-mcp/dist/cli.j
 
 After approval, retrying the same `create_payment` call (matching amount, asset, recipient, and expiry) consumes the approval, reserves the budget, and proceeds. Approvals expire (15 minutes by default) and are single-use; an expired approval is refused with `APPROVAL_EXPIRED`, after which a new request records a new pending approval. Changing any payment detail requires a separate approval.
 
+The CLI appends one `event: "approval"` audit entry for each approval outcome (`APPROVAL_GRANTED`, `APPROVAL_REJECTED`, or `APPROVAL_EXPIRED`). The entry records only the request ID, amount, asset, and recipient domain, never the recipient email address.
+
 ## Kill switch
 
 Pause the server's tool calls out of band against the same state directory:
@@ -299,7 +301,7 @@ Configure per-tool limits in the policy's `rateLimits` map. Each limit is `{ "ma
 
 ## Audit log
 
-Each allowed, refused, approval-needed, validation, or redaction event appends one JSON line to `AGENT_STATE_DIR/audit.log`. Entries include time/timestamp, tool, decision (`allowed`, `refused`, `needs_approval`, or `redacted`), reason code, and safe context such as amount, asset, recipient domain, request ID, and account ID. The log never stores full email addresses, request text, secrets, JWTs, or claim links. Use `list_audit { "limit": 20 }` from the MCP client, or inspect the file locally. This is an operational local log, not tamper-evident storage.
+Each allowed, refused, approval-needed, validation, or redaction event appends one JSON line to `AGENT_STATE_DIR/audit.log`. Human approval CLI outcomes are also recorded as `event: "approval"` entries. Entries include time/timestamp, tool, decision (`allowed`, `refused`, `needs_approval`, or `redacted`), reason code, and safe context such as amount, asset, recipient domain, request ID, and account ID. The log never stores full email addresses, request text, secrets, JWTs, or claim links. Use `list_audit { "limit": 20 }` from the MCP client, or inspect the file locally. This is an operational local log, not tamper-evident storage.
 
 ## Development
 

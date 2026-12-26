@@ -79,6 +79,38 @@ describe('ClaimPageClient (#977)', () => {
     expect(screen.getByText('12.3456789 USDC')).toBeInTheDocument();
   });
 
+  it('shows a success state after a successful claim', async () => {
+    mocks.submitClaimWithRetry.mockResolvedValue({
+      outcome: {
+        kind: 'success',
+        response: {
+          isPartial: false,
+          message: 'Payment claimed.',
+          txHash: 'a'.repeat(64),
+        },
+      },
+    });
+
+    const user = userEvent.setup({ delay: null });
+    render(
+      <ClaimPageClient
+        token="claim-token"
+        supportEmail="support@example.com"
+        initialView={USDC_VIEW}
+      />,
+    );
+
+    const input = screen.getByLabelText(/your stellar wallet address/i);
+    fireEvent.change(input, { target: { value: VALID_ADDRESS } });
+    await user.click(screen.getByRole('button', { name: /claim now/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Payment claimed!' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Payment already claimed')).not.toBeInTheDocument();
+    expect(screen.queryByText('claim-token')).not.toBeInTheDocument();
+  });
+
   it('explains a missing USDC trustline and keeps the form usable for a retry', async () => {
     mocks.submitClaimWithRetry.mockResolvedValue({
       outcome: {

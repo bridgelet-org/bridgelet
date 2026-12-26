@@ -33,6 +33,9 @@ import {
 import { StellarPaymentError, StellarPayments } from "./stellar.js";
 
 export const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_PAYMENT_CONFIRM_TIMEOUT_MS = 60_000;
+export const DEFAULT_PAYMENT_CONFIRM_POLL_INTERVAL_MS = 500;
+const PENDING_CLAIM_STATUS = "pending_claim";
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_LIST_LIMIT = 100;
@@ -106,6 +109,9 @@ export interface AgentServiceOptions {
   auditLog?: AuditLog;
   pauseSwitch?: PauseSwitch;
   reservationTtlMs?: number;
+  confirmTimeoutMs?: number;
+  confirmPollIntervalMs?: number;
+  sleep?: (milliseconds: number) => Promise<void>;
   now?: () => number;
   newRequestId?: () => string;
   newReservationId?: () => string;
@@ -227,6 +233,9 @@ export class AgentService {
   private readonly auditLog: AuditLog;
   private readonly pauseSwitch: PauseSwitch;
   private readonly reservationTtlMs: number;
+  private readonly confirmTimeoutMs: number;
+  private readonly confirmPollIntervalMs: number;
+  private readonly sleep: (milliseconds: number) => Promise<void>;
   private readonly now: () => number;
   private readonly newRequestId: () => string;
   private readonly newReservationId: () => string;
@@ -256,6 +265,22 @@ export class AgentService {
     this.pauseSwitch =
       options.pauseSwitch ?? new PauseSwitch(this.stateStore.directory);
     this.reservationTtlMs = reservationTtlMs;
+    this.confirmTimeoutMs =
+      options.confirmTimeoutMs !== undefined &&
+      Number.isFinite(options.confirmTimeoutMs) &&
+      options.confirmTimeoutMs >= 0
+        ? options.confirmTimeoutMs
+        : DEFAULT_PAYMENT_CONFIRM_TIMEOUT_MS;
+    this.confirmPollIntervalMs =
+      options.confirmPollIntervalMs !== undefined &&
+      Number.isFinite(options.confirmPollIntervalMs) &&
+      options.confirmPollIntervalMs > 0
+        ? options.confirmPollIntervalMs
+        : DEFAULT_PAYMENT_CONFIRM_POLL_INTERVAL_MS;
+    this.sleep =
+      options.sleep ??
+      ((milliseconds: number) =>
+        new Promise((resolve) => setTimeout(resolve, milliseconds)));
     this.now = options.now ?? Date.now;
     this.newRequestId = options.newRequestId ?? randomUUID;
     this.newReservationId = options.newReservationId ?? randomUUID;
@@ -441,6 +466,10 @@ export class AgentService {
           );
         }
 
+        const paymentConfirmed = await this.waitForPendingClaim(
+          account.accountId,
+        );
+
         await this.stateStore.rememberDeliveryRecipient({
           accountId: account.accountId,
           recipientEmail: input.recipient_email,
@@ -462,6 +491,9 @@ export class AgentService {
           ...(delivery.status === "failed" && delivery.reason
             ? { deliveryReason: delivery.reason }
             : {}),
+          ...(paymentConfirmed
+            ? {}
+            : { deliveryNote: "payment still confirming" }),
         };
       } finally {
         await this.releaseBudget(reservation);
@@ -812,6 +844,24 @@ export class AgentService {
       state.reservations.push(reservation);
       return { kind: "reserved", reservation };
     });
+  }
+
+  private async waitForPendingClaim(accountId: string): Promise<boolean> {
+    const deadline = Date.now() + this.confirmTimeoutMs;
+    for (;;) {
+      let account: BridgeletAccount;
+      try {
+        account = await this.client.getAccount(accountId);
+      } catch {
+        return false;
+      }
+      if (account.status.trim().toLowerCase() === PENDING_CLAIM_STATUS) {
+        return true;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      await this.sleep(Math.min(this.confirmPollIntervalMs, remaining));
+    }
   }
 
   private async releaseBudget(reservation: ReservationRecord): Promise<void> {

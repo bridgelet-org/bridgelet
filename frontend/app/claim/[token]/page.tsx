@@ -22,7 +22,7 @@ export default async function ClaimPage({ params }: ClaimPageProps) {
   return (
     <PageShell
       title="Claim your payment"
-      description="A payment has been sent to you via Bridgelet. Review the details below and claim it to your Stellar wallet."
+      description="A payment has been sent to you via Bridgelet. Review the details below and claim it to your Stellar wallet or a new passkey smart account."
     >
       <div className="space-y-6">
         <ClaimPageClient
@@ -30,10 +30,6 @@ export default async function ClaimPage({ params }: ClaimPageProps) {
           supportEmail={publicEnv.NEXT_PUBLIC_SUPPORT_EMAIL ?? ''}
           initialView={initialView}
         />
-
-        <p className="text-xs text-slate-500 text-center">
-          Token: <span className="font-mono break-all">{token}</span>
-        </p>
 
         <SharePrompt appUrl={appUrl} />
       </div>

@@ -15,7 +15,11 @@ test.describe('Claim flow (stub SDK)', () => {
 
     await claimPage.claimFunds();
 
-    await expect(page.getByText(/payment claimed!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByRole('heading', { name: /payment claimed!/i }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/payment already claimed/i)).toHaveCount(0);
+    expect(await page.locator('body').innerText()).not.toContain('valid-claim-token');
   });
 
   test('shows the specific failure message and makes exactly one redeem request', async ({

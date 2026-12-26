@@ -24,6 +24,15 @@ export interface AuditLogList {
   limit: number;
 }
 
+export interface ApprovalAuditEvent {
+  decision: Extract<AuditDecision, 'allowed' | 'refused'>;
+  reasonCode: string;
+  requestId?: string;
+  amount?: string;
+  asset?: string;
+  recipientDomain?: string;
+}
+
 const TOOL_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const REASON_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 const AMOUNT_PATTERN = /^\d+(?:\.\d{1,7})?$/;
@@ -98,6 +107,26 @@ export class AuditLog {
       ...(recipientDomain !== undefined ? { recipientDomain } : {}),
       ...(requestId !== undefined ? { requestId } : {}),
       ...(accountId !== undefined ? { accountId } : {}),
+    };
+    this.append(entry);
+  }
+
+  recordApproval(event: ApprovalAuditEvent): void {
+    const amount = safeAmount(event.amount);
+    const asset = safeAsset(event.asset);
+    const recipientDomain = safeRecipientDomain(event.recipientDomain);
+    const requestId = safeIdentifier(event.requestId);
+    const time = new Date().toISOString();
+    const entry = {
+      time,
+      timestamp: time,
+      event: 'approval',
+      decision: event.decision,
+      reasonCode: safeReasonCode(event.reasonCode),
+      ...(requestId !== undefined ? { requestId } : {}),
+      ...(amount !== undefined ? { amount } : {}),
+      ...(asset !== undefined ? { asset } : {}),
+      ...(recipientDomain !== undefined ? { recipientDomain } : {}),
     };
     this.append(entry);
   }

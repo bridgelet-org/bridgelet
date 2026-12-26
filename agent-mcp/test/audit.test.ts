@@ -89,6 +89,55 @@ describe('redaction audit log', () => {
     expect(safe).toBe('link=[redacted] and [redacted]');
   });
 
+  it('records sanitized approval entries with only safe audit fields', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mcp-audit-'));
+    tempDirs.push(dir);
+    const audit = new AuditLog(dir);
+    audit.recordApproval({
+      decision: 'allowed',
+      reasonCode: 'APPROVAL_GRANTED',
+      requestId: 'req-approval',
+      amount: '4',
+      asset: 'XLM',
+      recipientDomain: 'example.com',
+    });
+    audit.recordApproval({
+      decision: 'refused',
+      reasonCode: 'NOT VALID',
+      requestId: 'bad id with spaces',
+      amount: CANARY_SECRET,
+      asset: CLAIM_URL,
+      recipientDomain: 'recipient@example.com',
+    });
+
+    const entries = audit.list(100).entries;
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      event: 'approval',
+      decision: 'allowed',
+      reasonCode: 'APPROVAL_GRANTED',
+      requestId: 'req-approval',
+      amount: '4',
+      asset: 'XLM',
+      recipientDomain: 'example.com',
+    });
+    expect(entries[0]).not.toHaveProperty('tool');
+    expect(entries[0]).not.toHaveProperty('accountId');
+    expect(entries[1]).toMatchObject({
+      event: 'approval',
+      decision: 'refused',
+      reasonCode: 'UNKNOWN',
+    });
+    expect(entries[1]).not.toHaveProperty('requestId');
+    expect(entries[1]).not.toHaveProperty('amount');
+    expect(entries[1]).not.toHaveProperty('asset');
+    expect(entries[1]).not.toHaveProperty('recipientDomain');
+    const serialized = JSON.stringify(entries);
+    expect(serialized).not.toContain(CANARY_SECRET);
+    expect(serialized).not.toContain(CLAIM_URL);
+    expect(serialized).not.toContain('recipient@example.com');
+  });
+
   it('records sanitized decision entries and lists the newest requested limit', () => {
     const dir = mkdtempSync(join(tmpdir(), 'agent-mcp-audit-'));
     tempDirs.push(dir);

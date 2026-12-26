@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
+import { AuditLog } from './audit.js';
 import { PauseSwitch } from './pause.js';
 import {
   AgentStateStore,
+  ApprovalRecord,
   DEFAULT_APPROVAL_TTL_MS,
   resolveStateDir,
   StateError,
@@ -47,6 +49,35 @@ function readApprovalTtlMs(env: NodeJS.ProcessEnv): number {
   return value;
 }
 
+function approvalAuditDetails(
+  record: ApprovalRecord,
+): { amount?: string; asset?: string; recipientDomain?: string } {
+  const email = record.request.recipientEmail;
+  const at = email.lastIndexOf('@');
+  const domain = at >= 0 ? email.slice(at + 1).trim().toLowerCase() : undefined;
+  return {
+    amount: record.request.amount,
+    asset: record.request.asset,
+    ...(domain ? { recipientDomain: domain } : {}),
+  };
+}
+
+async function findApproval(
+  store: AgentStateStore,
+  requestId: string,
+): Promise<ApprovalRecord | null> {
+  try {
+    return await store.transaction((state) => {
+      const record = state.approvals.find((entry) => entry.id === requestId);
+      return record
+        ? { ...record, request: { ...record.request } }
+        : null;
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function runCli(
   argv: string[] = process.argv.slice(2),
   env: NodeJS.ProcessEnv = process.env,
@@ -87,10 +118,32 @@ export async function runCli(
       return 1;
     }
 
-    const ttlMs = readApprovalTtlMs(env);
-    const store = new AgentStateStore(resolveStateDir(env));
+    const stateDir = resolveStateDir(env);
+    const store = new AgentStateStore(stateDir);
+    const auditLog = new AuditLog(stateDir);
     const now = options.now?.() ?? Date.now();
-    const record = await store.approveRequest(requestId, { now, ttlMs });
+    let record: ApprovalRecord;
+    try {
+      const ttlMs = readApprovalTtlMs(env);
+      record = await store.approveRequest(requestId, { now, ttlMs });
+    } catch (error) {
+      const existing = await findApproval(store, requestId);
+      const expired =
+        error instanceof StateError && /has expired/i.test(error.message);
+      auditLog.recordApproval({
+        decision: 'refused',
+        reasonCode: expired ? 'APPROVAL_EXPIRED' : 'APPROVAL_REJECTED',
+        requestId,
+        ...(existing ? approvalAuditDetails(existing) : {}),
+      });
+      throw error;
+    }
+    auditLog.recordApproval({
+      decision: 'allowed',
+      reasonCode: 'APPROVAL_GRANTED',
+      requestId: record.id,
+      ...approvalAuditDetails(record),
+    });
     stdout(
       `Approved payment request ${record.id}. Approval expires at ${new Date(
         record.expiresAt ?? 0,
