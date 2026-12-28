@@ -18,7 +18,7 @@ node setup.mjs you@example.com
 
 If you already cloned the repository, run `git pull` in it and continue from `cd bridgelet/agent-mcp`.
 
-Replace `you@example.com` with **an email inbox you can open**. Claim emails go there, and the spending policy only allows payments to that address.
+Replace `you@example.com` with **an email inbox you can open**. Claim emails go there (check spam), and the spending policy only allows payments to that address.
 
 The last command creates and funds a testnet wallet, writes the spending policy to `~/bridgelet-agent-policy.json`, and writes a Claude Desktop config file to `~/bridgelet-agent-claude-config.json` with owner-only permissions. It prints only your public wallet address, the policy path and the config file path; the secret key stays in the generated config file and is never printed to the terminal.
 
@@ -58,7 +58,7 @@ The generated config uses the absolute path to the Node binary that ran `setup.m
 In a new chat, ask these in order. Every prompt must use the exact email you passed to `setup.mjs` (shown below as `you@example.com`); the spending policy refuses payments to any other address.
 
 1. `Use bridgelet-agent to show my budget.`
-2. `Send 1 XLM to you@example.com (use the same email I passed to setup.mjs).` The first `create_payment` can take about 20 seconds with no progress message while the hosted backend wakes up. Wait for the status to reach `pending_claim` before opening the link in the email. The sender is a Gmail address for now. Open the email and claim it.
+2. `Send 1 XLM to you@example.com (use the same email I passed to setup.mjs).` The first `create_payment` can take about 20 seconds with no progress message while the hosted backend wakes up. Wait for the status to reach `pending_claim` before opening the link in the email. The email **may land in spam**, and the sender is a Gmail address for now. Open the email and claim it.
 3. `Send 50 XLM to you@example.com (use the same email I passed to setup.mjs).` The policy refuses it because it is above the 5 XLM per-payment cap.
 4. `Show the audit log.` A call is recorded after it returns, so the first `list_audit` can be empty; ask again if your latest call is not listed yet.
 
