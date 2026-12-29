@@ -1,5 +1,12 @@
 # Bridgelet
 
+Hackathon: an AI agent pays an email address, and the recipient claims into a passkey wallet with no seed phrase.
+
+- **Live frontend:** [bridgelet.vercel.app](https://bridgelet.vercel.app)
+- **Live backend:** [bridgelet-sdk.onrender.com](https://bridgelet-sdk.onrender.com) (free tier, may take about a minute to wake)
+- **How to run:** [`agent-mcp/AGENT.md`](./agent-mcp/AGENT.md)
+- **Proof:** [`docs/hackathon-submission.md`](./docs/hackathon-submission.md) and the [reproducible-build doc](https://github.com/bridgelet-org/bridgelet-core/blob/main/docs/verified-build.md)
+
 [![Frontend CI](https://github.com/bridgelet-org/bridgelet/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/bridgelet-org/bridgelet/actions/workflows/frontend-ci.yml)
 
 **Ephemeral accounts for onboarding non-crypto users into Stellar**
@@ -153,9 +160,7 @@ See [MVP Specification](https://github.com/bridgelet-org/bridgelet/raw/main/docs
 
 ## Status
 
-🚧 **Early Development** - Building core primitives
-
-**Current phase:** MVP implementation (Q1 2026)
+**Testnet, unaudited hackathon build.** Not production-ready custody or payment infrastructure.
 
 See our [Public Roadmap](./ROADMAP.md) for future plans and milestones.
 

@@ -6,7 +6,7 @@ This page collects the verifiable testnet details and the pre-submission checks 
 
 - **What is real:** the MCP server in [`agent-mcp/`](../agent-mcp/README.md) implements policy enforcement, human approvals, claim-link isolation and redaction, persistent rate limits, an append-only audit log, a kill switch, and server-side email delivery. Its tests and build run in CI (`agent-mcp-ci.yml`).
 - **What is testnet/demo-grade:** Stellar payments, the passkey smart-account claim flow, and the above server-side agent controls. There is no on-chain enforcement of the agent's policy limits; they are enforced in the MCP server process. The agent uses a hot key from its environment, and Bridgelet's payout path remains custodial with development-mode sweep signing.
-- **What still needs a live run:** the agent demo recording and its payment/claim transaction hashes. The protocol lifecycle hashes below are real testnet examples, but they are not from a Claude-driven `agent-mcp` demo.
+- **Live agent run:** the agent-to-passkey run is live on testnet; its agent wallet, agent payment, sponsored deployment, and claim payout are recorded under [Live agent-to-passkey run](#live-agent-to-passkey-run). The protocol lifecycle hashes below remain a separate protocol example, not agent-driven. The demo recording is still not included here.
 
 ## One-command verification
 
@@ -56,13 +56,32 @@ Source: [`frontend/.env.example`](../frontend/.env.example). These are testnet c
 
 Passkey claims are opt-in via `NEXT_PUBLIC_PASSKEY_CLAIM_ENABLED=true` and also require `NEXT_PUBLIC_API_BASE_URL` pointing at the claim API relay endpoint. Smart accounts are deployed per recipient through the backend sponsorship flow and are testnet-only and unaudited.
 
+## Live agent-to-passkey run
+
+On 2026-12-25 the agent paid an ephemeral account and the recipient claimed the payment into a passkey smart-account wallet:
+
+- **Agent wallet address:** [`GA4UI6J6C6UB2DRUT4IGF3TWLVQGJQUN7T3NRW4YUIEMP5NS74NEQF2O`](https://stellar.expert/explorer/testnet/account/GA4UI6J6C6UB2DRUT4IGF3TWLVQGJQUN7T3NRW4YUIEMP5NS74NEQF2O)
+- **Agent payment tx:** [`113faa7368b78305b7e8dec2c05d30d0b1a57f4dd1f4b1909903b2275e60acd7`](https://stellar.expert/explorer/testnet/tx/113faa7368b78305b7e8dec2c05d30d0b1a57f4dd1f4b1909903b2275e60acd7) — 5 XLM paid to the ephemeral account `GASJHQSWNE2BI6PG4OVE5GMWHDJCJ2GLY3JRWWJ6PTK2TIDUCJHU5Q7L`.
+- **Passkey wallet contract:** [`CC25LMZZFF2GEQFGURITWFQ7LQSGHXILOFY7IZ6ZSMTNIPFWRU72E6KL`](https://stellar.expert/explorer/testnet/contract/CC25LMZZFF2GEQFGURITWFQ7LQSGHXILOFY7IZ6ZSMTNIPFWRU72E6KL)
+- **Sponsored deployment tx:** [`1dd07d0c7ec14a5228c2e5cd01235616a1a6ec44cd8471a45c038adff9c3416d`](https://stellar.expert/explorer/testnet/tx/1dd07d0c7ec14a5228c2e5cd01235616a1a6ec44cd8471a45c038adff9c3416d) — `CreateContractV2` for the passkey wallet, paid by the sponsor account `GAZ4TT5UL34R6MKCYP3VKPNMPXONOJVQ4NBGIFEIBVJF2FQK2H7JBHMN`.
+- **Claim payout tx:** [`71cfe08f2eaccdddec6dc1f471d58ab35f3516bb74387114959d025e1601e865`](https://stellar.expert/explorer/testnet/tx/71cfe08f2eaccdddec6dc1f471d58ab35f3516bb74387114959d025e1601e865) — 5 XLM SAC transfer from the ephemeral account to the passkey wallet contract.
+
+## Reproducible build and registry
+
+- **EphemeralAccount wasm hash:** `5e667ea0687341bdccc81538492143b573777dd04b2450cdeb89b02cee62c58e`
+- **Source commit:** `bbe4d874df5757a87e37bb4454b1b9b72a95f510` (`bbe4d87`)
+- **Stellar Registry entry:** `unverified/bridgelet-ephemeral-account` v0.1.0 in the unverified channel; publish tx [`e807dcc5a8026f08fe6d4c227cefdcdbb690faa574ad49185d65dd4985395fd7`](https://stellar.expert/explorer/testnet/tx/e807dcc5a8026f08fe6d4c227cefdcdbb690faa574ad49185d65dd4985395fd7)
+- **Reproduction steps:** [docs/verified-build.md](https://github.com/bridgelet-org/bridgelet-core/blob/main/docs/verified-build.md) in `bridgelet-core`
+
+This is a reproduced build and an unverified registry entry, not a CI attestation.
+
 ## Example testnet transaction hashes
 
-All hashes below were checked against public Stellar testnet Horizon on 2026-12-24. Explorer links follow the standard pattern `https://stellar.expert/explorer/testnet/tx/<hash>`.
+All transaction hashes in this document were checked against public Stellar testnet Horizon on 2026-12-29. Explorer links follow the standard pattern `https://stellar.expert/explorer/testnet/tx/<hash>`.
 
-### Ephemeral-account lifecycle (2026-12-22)
+### Ephemeral-account lifecycle (2026-12-22) — protocol example, not agent-driven
 
-This sequence shows an actual testnet ephemeral account created from testnet account `GA32...XV5`, its per-account contract initialized, a classic payment, and a `record_payment` + `execute_sweep` contract call:
+This sequence is a protocol example, not an agent-driven run. It shows an actual testnet ephemeral account created from testnet account `GA32...XV5`, its per-account contract initialized, a classic payment, and a `record_payment` + `execute_sweep` contract call:
 
 | Step | Time (UTC) | Transaction hash | Observed operation |
 | --- | --- | --- | --- |
@@ -92,7 +111,8 @@ Other verified transactions from the 2026-10-10 deployment by the configured cre
 - [x] Real `bridgelet-core` testnet contract IDs are recorded with source and date.
 - [x] Real testnet protocol/lifecycle example transaction hashes are recorded with source and dates.
 - [x] Verification command and no-secrets check are documented.
-- [ ] Record the live `agent-mcp` demo with a Friendbot-funded dedicated testnet key and valid email delivery.
-- [ ] Add the demo's `create_payment` payment transaction hashes, `accountId`s, and claim/payout transaction hashes here after recording.
+- [ ] Record the live `agent-mcp` demo with a Friendbot-funded dedicated testnet key and valid email delivery (still not done in this docs-only update).
+- [x] Live agent-to-passkey run payment, sponsored deployment, and claim payout transaction hashes are recorded above with explorer links.
+- [x] Reproducible build, source commit, unverified Stellar Registry entry, and registry publish tx are recorded above.
 - [ ] Re-verify contract IDs against `bridgelet-core/deployments/testnet.json` and the recipient/email setup immediately before submitting.
 - [ ] Confirm the recording, screenshots, and repository contain no `AGENT_STELLAR_SECRET`, seed phrase, `.env` file, claim link, or personal email address.
