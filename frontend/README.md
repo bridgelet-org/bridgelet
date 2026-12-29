@@ -44,8 +44,12 @@ port and a CORS origin that does not include the frontend.
 | `NEXT_PUBLIC_APP_URL` | browser | Public URL of this frontend (for example `https://bridgelet.vercel.app`); used to build and validate share/claim links | The SDK's `CLAIM_BASE_URL` |
 | `NEXT_PUBLIC_API_BASE_URL` | browser | Public SDK URL the browser calls for `/claims/*` | SDK host/port, with CORS allowing this origin |
 | `BRIDGELET_SDK_URL` | server-only | SDK URL used by server Route Handlers (auth challenge/verify and account create/lookup) | SDK host/port (may be internal) |
-| `RESEND_API_KEY` | server-only | Sends the claim-link email | A Resend account key |
-| `EMAIL_FROM` | server-only | Verified `from` address for that email | A domain verified in Resend |
+| `GMAIL_USER` | server-only | Gmail address used to send the claim-link email; the route prefers Gmail when both Gmail variables are set | A Gmail account used for testing |
+| `GMAIL_APP_PASSWORD` | server-only | Gmail app password for `GMAIL_USER` (not the normal account password) | An app password for that Gmail account |
+| `RESEND_API_KEY` | server-only | Fallback email provider key, used only when Gmail is not configured | A Resend account key |
+| `EMAIL_FROM` | server-only | Fallback `from` address for Resend | A domain verified in Resend |
+
+- **Email sending is a testing setup.** Gmail with an app password is used first; emails may land in spam, and a proper sender domain is future work. When Gmail is not configured, the route falls back to Resend using `RESEND_API_KEY` and `EMAIL_FROM`; optional `EMAIL_REPLY_TO` and `EMAIL_TO` overrides are described in `.env.example`.
 
 - **Browser vs server.** Anything prefixed `NEXT_PUBLIC_` is inlined into the
   browser bundle and must never hold a secret. `BRIDGELET_SDK_URL` is read only
