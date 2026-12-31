@@ -61,11 +61,32 @@ describe('next.config.js: security headers', () => {
     expect(policy).toContain('connect-src');
     expect(policy).toContain('https://api.coingecko.com');
     expect(policy).toContain('https://soroban-testnet.stellar.org');
+    expect(policy).toContain('report-uri /api/csp-report');
+    expect(policy).toContain('report-to csp-endpoint');
+
+    const reportingEndpoints = globalRule!.headers.find(
+      (h) => h.key.toLowerCase() === 'reporting-endpoints',
+    );
+    expect(reportingEndpoints, 'Expected Reporting-Endpoints header').toBeDefined();
+    expect(reportingEndpoints!.value).toContain('csp-endpoint="/api/csp-report"');
 
     const enforcingCsp = headerRules.some((rule) =>
       rule.headers.some((h) => h.key.toLowerCase() === 'content-security-policy'),
     );
     expect(enforcingCsp, 'CSP must start in report-only mode').toBe(false);
+  });
+
+  it('loads theme initializer from static /theme-init.js without inline dangerouslySetInnerHTML', () => {
+    const fs = require('fs') as typeof import('fs');
+    const layoutSource = fs.readFileSync(
+      path.resolve(__dirname, '../app/layout.tsx'),
+      'utf8',
+    );
+    const staticScriptPath = path.resolve(__dirname, '../public/theme-init.js');
+
+    expect(fs.existsSync(staticScriptPath)).toBe(true);
+    expect(layoutSource).toContain('src="/theme-init.js"');
+    expect(layoutSource).not.toContain('dangerouslySetInnerHTML');
   });
 
   it('does not emit the Referrer-Policy header for other routes', async () => {
