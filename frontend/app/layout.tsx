@@ -17,30 +17,16 @@ type RootLayoutProps = {
   children: ReactNode;
 };
 
-/**
- * Inline script run before the page renders to avoid a flash of
- * unstyled content (FOUC) when the user has a stored dark-mode preference.
- */
-const themeScript = `
-(function(){
-  try {
-    var stored = localStorage.getItem('bridgelet-theme');
-    var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    if (stored === 'dark' || (!stored && prefersDark)) {
-      document.documentElement.classList.add('dark');
-    }
-  } catch (e) {}
-})();
-`;
-
 export default function RootLayout({ children }: RootLayoutProps) {
   const isDev = process.env.NODE_ENV === 'development';
 
   return (
     <html lang="en" suppressHydrationWarning>
-      {/* eslint-disable-next-line @next/next/no-sync-scripts */}
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* Static initializer avoids inline script execution under script-src 'self'
+            while preventing a flash of unstyled content (FOUC). */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts */}
+        <script src="/theme-init.js" />
       </head>
       <body>
         <ThemeProvider>

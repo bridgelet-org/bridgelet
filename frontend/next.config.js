@@ -38,6 +38,8 @@ const contentSecurityPolicy = [
   "img-src 'self' data:",
   "font-src 'self'",
   `connect-src ${connectSources.join(' ')}`,
+  'report-uri /api/csp-report',
+  'report-to csp-endpoint',
 ].join('; ');
 
 const nextConfig = {
@@ -87,6 +89,10 @@ const nextConfig = {
             // docs/security-model.mdx for the report-only to enforce plan.
             key: 'Content-Security-Policy-Report-Only',
             value: contentSecurityPolicy,
+          },
+          {
+            key: 'Reporting-Endpoints',
+            value: 'csp-endpoint="/api/csp-report"',
           },
         ],
       },

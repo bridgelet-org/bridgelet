@@ -300,16 +300,15 @@ The claim page does not call `GET /claim/:token` against the real API. It render
 
 ### STUB 4: Content Security Policy in Report-Only Mode
 
-`next.config.js` emits a `Content-Security-Policy-Report-Only` header on every route. The policy uses `default-src 'self'`, `script-src 'self'` plus the configured Plausible origin, an explicit `connect-src` allowlist, `object-src 'none'`, and `frame-ancestors 'none'`.
+`next.config.js` emits `Content-Security-Policy-Report-Only` and `Reporting-Endpoints: csp-endpoint="/api/csp-report"` on every route. The policy uses `default-src 'self'`, `script-src 'self'` plus the configured Plausible origin, an explicit `connect-src` allowlist, `object-src 'none'`, `frame-ancestors 'none'`, `report-uri /api/csp-report`, and `report-to csp-endpoint`.
 
-Report-only mode is deliberate: it surfaces violations without breaking the app while the policy is validated. The current Next.js bootstrap and theme initialization use inline scripts, and local development uses additional inline evaluation, so enforcing this exact policy now would block page rendering.
+Pre-render dark-mode initialization was moved from an inline `dangerouslySetInnerHTML` snippet in `frontend/app/layout.tsx` to a static file (`frontend/public/theme-init.js`), removing inline theme script execution under `script-src 'self'`. Browser violations are collected by `POST /api/csp-report`, which rate-limits per client IP, strips query strings and redacts `/claim/<token>` / `/c/<token>` path segments, and logs only `{ blockedUri, directive, page }`.
 
-**Report-only to enforce plan:**
-- Deploy with the report-only header and collect violation reports from production traffic.
-- Replace inline scripts with nonces or hashes, or document each required hash, and remove development-only allowances from the production policy.
-- Confirm the `connect-src` allowlist covers the configured SDK, Horizon, CoinGecko, and analytics origins.
-- Switch the header key from `Content-Security-Policy-Report-Only` to `Content-Security-Policy` once violations are understood and resolved.
-- Add a report-to endpoint before enforcement if ongoing monitoring is required.
+**Report-only to enforce plan (final enforcement switch pending hosted soak):**
+1. **Soak in report-only mode:** Run the deployed frontend with `Content-Security-Policy-Report-Only` across real browsers (Chrome, Safari, Firefox) for several days and monitor `[csp-report]` logs across `/`, `/send`, `/claim/[token]`, and `/accounts`.
+2. **Audit and allowlist real origins:** Confirm zero unexpected blocks on Plausible analytics, passkey smart-account RPC/relay (`NEXT_PUBLIC_SMART_ACCOUNT_RPC_URL`, `NEXT_PUBLIC_API_BASE_URL`), Horizon, CoinGecko, and self-hosted fonts, plus verify Next.js production hydration scripts do not trigger `script-src` violations.
+3. **Evaluate `style-src`:** Once Tailwind runtime/inline style attributes are verified clean (or hashed/nonced), drop `'unsafe-inline'` from `style-src` if feasible.
+4. **Promote to enforcing:** After 3–7 days of clean `[csp-report]` logs in production, switch the header key in `frontend/next.config.js` from `Content-Security-Policy-Report-Only` to `Content-Security-Policy` (keeping `report-uri`/`report-to` active for ongoing monitoring) and update `frontend/tests/next-config-headers.test.ts` accordingly.
 
 ---
 
